@@ -274,6 +274,29 @@ class CommandTest(Base):
         os.kill(pid, 0)   # outlived the runner ...
         self.assertTrue(wait_for(lambda: gone(pid)))   # ... but not its limit
 
+    def test_no_second_run_beside_a_step_that_outlived_its_runner(self):
+        install(self)
+        (self.root / "bin/index_impl.py").write_text(
+            "import os, time\nopen(os.environ['EIDETIC_MEMORY_SYSTEM'] + '/step.pid', 'a')"
+            ".write(str(os.getpid()) + '\\n')\ntime.sleep(60)\n")
+        self.mark()
+        command = ["/bin/bash", str(self.root / "bin/maintenance.sh"), "run"]
+        process = subprocess.Popen(command)
+        steps = self.root / "step.pid"
+        self.assertTrue(wait_for(lambda: steps.exists() and steps.read_text().strip()))
+        process.kill()
+        process.wait(timeout=10)
+        pid = int(steps.read_text())
+        self.addCleanup(lambda: gone(pid) or os.kill(pid, signal.SIGKILL))
+        (self.root / ".maintenance-state.json").unlink()   # nothing but the lock holds it back
+        subprocess.run(command, check=True, timeout=30)
+        self.assertEqual(len(steps.read_text().split()), 1)
+        self.assertFalse((self.root / ".maintenance-state.json").exists())
+        os.kill(pid, signal.SIGKILL)
+        self.assertTrue(wait_for(lambda: gone(pid)))
+        with open(self.root / ".maintenance.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_terminated_runner_stops_its_step(self):
         install(self)
         (self.root / "bin/index_impl.py").write_text(
@@ -417,6 +440,16 @@ class HookTest(Base):
         self.hook("smart-memory-inject.sh")
         self.assertEqual(self.rules.read_text(), "last good")
         self.assertTrue((self.root / ".maintenance-wanted").exists())
+
+    def test_first_start_without_an_index_uses_the_project_memory(self):
+        (self.root / ".maintenance-off").touch()
+        name = str(self.home.resolve()).replace("/", "-")
+        project = self.home / ".claude/projects" / name / "memory"
+        project.mkdir(parents=True)
+        (project / "MEMORY.md").write_text("project memory")
+        self.assertEqual(self.hook("smart-memory-inject.sh").returncode, 0)
+        self.assertEqual(self.rules.read_text(), "project memory")
+        self.assertEqual(len(list(self.rules.parent.iterdir())), 1)
 
     def test_edited_and_deleted_notes_reach_the_next_context(self):
         self.run_maintenance()

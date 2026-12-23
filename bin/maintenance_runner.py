@@ -44,6 +44,7 @@ INTERVAL = 300
 INDEX_MAX_AGE = 6 * 3600     # catch edits made without any hook
 DRIFT_INTERVAL = 6 * 3600    # drift_check.py keeps its own 24 h throttle
 STALE_WARNING = 2 * 3600
+HELD_LOCK = []               # descriptors a step inherits, see command_run
 
 
 def memory_root():
@@ -180,6 +181,7 @@ def run_command(command, timeout, environment=None):
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
                                    stderr=subprocess.STDOUT, start_new_session=True,
+                                   pass_fds=tuple(HELD_LOCK),
                                    preexec_fn=lambda: signal.alarm(int(timeout) + 30),
                                    env=dict(os.environ, **(environment or {})))
         try:
@@ -311,6 +313,9 @@ def command_run(root):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        # A step holds the lock too: if this process is killed, no second run
+        # starts beside the step that is still finishing.
+        HELD_LOCK[:] = [lock.fileno()]
         # SystemExit lets run_command stop its child before this process ends.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         load_settings(root)
@@ -318,7 +323,10 @@ def command_run(root):
             os.nice(max(0, 10 - os.nice(0)))
         except OSError:
             pass
-        run_all(root)
+        try:
+            run_all(root)
+        finally:
+            HELD_LOCK.clear()
     return 0
 
 

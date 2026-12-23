@@ -89,7 +89,9 @@ if [ ! -f "$DB" ] || [ ! -f "$SEARCH" ]; then
     if [ -n "$fallback_memory" ]; then
         mkdir -p "$(dirname "$RULES_FILE")"
         if fallback_tmp="$(mktemp "$RULES_FILE.XXXXXX")" && head -200 "$fallback_memory" > "$fallback_tmp"; then
-            mv -f "$fallback_tmp" "$RULES_FILE"
+            # A link never replaces a full context another session just published.
+            ln "$fallback_tmp" "$RULES_FILE" 2>/dev/null || true
+            rm -f "$fallback_tmp"
         fi
         echo "Memory context: fallback to project MEMORY.md (index not ready)"
         exit 0
