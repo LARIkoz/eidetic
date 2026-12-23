@@ -402,6 +402,35 @@ class HookTest(Base):
         self.assertIn("beta", text)
         self.assertNotIn("alpha", text)
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_unreadable_linked_note_stays_in_the_index(self):
+        private = self.home / "private"
+        (private / "skill").mkdir(parents=True)
+        (private / "skill/SKILL.md").write_text(CARD.format("gamma"))
+        skills = self.home / ".claude/skills"
+        skills.mkdir()
+        (skills / "gamma").symlink_to(private / "skill")
+        self.run_maintenance()
+
+        def indexed():
+            conn = sqlite3.connect(self.root / "db/index.db")
+            try:
+                return conn.execute("SELECT COUNT(*) FROM memory_chunks WHERE name = 'gamma'").fetchone()[0]
+            finally:
+                conn.close()
+        self.assertEqual(indexed(), 1)
+        self.addCleanup(private.chmod, 0o700)
+        private.chmod(0)
+        self.mark()
+        self.run_maintenance()
+        self.assertEqual(self.state()["index"]["failures"], 0, self.state())
+        self.assertEqual(indexed(), 1)
+        private.chmod(0o700)
+        shutil.rmtree(private / "skill")
+        self.mark()
+        self.run_maintenance()
+        self.assertEqual(indexed(), 0)
+
     def test_changed_notes_are_queued_for_semantic_work(self):
         (self.home / ".claude/settings.json").write_text(
             json.dumps({"env": {"EIDETIC_CONFIDENCE_EVENTS": "on"}}))

@@ -1428,6 +1428,19 @@ def run_full(conn, files):
         raise
 
 
+def _unreadable(path):
+    """True when the path cannot be checked, as opposed to being gone. A
+    background process may lack access to a linked folder; that must not drop
+    its rules from the index."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def run_incremental(conn, files, *, defer_semantics=False):
     """Incremental reindex: only changed files."""
     ingest_batch_size()  # Reject malformed policy before writing any index rows.
@@ -1480,6 +1493,10 @@ def run_incremental(conn, files, *, defer_semantics=False):
     for old_path in existing_for_cleanup:
         cpu_checkpoint()
         if old_path not in current_paths:
+            if _unreadable(old_path):
+                print(f"WARN: keep {old_path}: not accessible now", file=sys.stderr)
+                current_paths.add(old_path)
+                continue
             conn.execute("DELETE FROM memory_chunks WHERE path = ?", (old_path,))
             conn.execute("DELETE FROM index_meta WHERE path = ?", (old_path,))
             # NEW-2: also drop the deleted/renamed card's event projection, else
