@@ -396,6 +396,46 @@ class SignalsTest(Base):
         self.assertEqual({p.name for p in self.queue.iterdir()},
                          {"one.jsonl.seen", "two.jsonl.seen", "one.jsonl.mark"})
 
+    def test_conversation_that_fails_by_itself_does_not_stop_the_others(self):
+        self.answer("bad", age=9000)
+        self.answer("good", age=8000)
+        self.codes["bad.jsonl"] = 1
+        with mock.patch.dict(os.environ, {"EIDETIC_SIGNAL_DELAY": "0"}):
+            runner.run_signals(self.root)
+            self.assertEqual([name for name, _ in self.read], ["bad.jsonl", "good.jsonl"])
+            self.assertEqual(self.signals()["failures"], 0)
+            now = time.time()
+            for i in range(1, 9):
+                with mock.patch.object(runner.time, "time", lambda: now + i * 30000):
+                    runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read].count("bad.jsonl"), runner.SIGNAL_TRIES)
+        self.assertTrue((self.queue / "bad.jsonl.mark.failed").exists())   # kept, not deleted
+        self.assertIn("1 conversations given up", runner.status(self.root)[0])
+
+    def test_conversation_that_could_not_be_read_stays(self):
+        self.answer("one", age=9000)
+        self.talk("one", 0, 5)
+        with mock.patch.object(runner, "extract", lambda *_: 0):   # no receipt of what was read
+            runner.run_signals(self.root)
+        self.assertTrue((self.queue / "one.jsonl.mark").exists())
+        self.assertFalse((self.queue / "one.jsonl.seen").exists())
+
+    def test_offset_outlives_a_long_outage(self):
+        for name in ("waiting", "over"):
+            (self.queue / (name + ".jsonl.seen")).write_text("5")
+            os.utime(self.queue / (name + ".jsonl.seen"), (time.time() - 40 * 86400,) * 2)
+        self.answer("waiting")
+        runner.run_signals(self.root)
+        self.assertEqual({p.name for p in self.queue.iterdir()}, {"waiting.jsonl.seen", "waiting.jsonl.mark"})
+
+    def test_owed_m3_and_new_answer_in_one_round(self):
+        self.answer("one", age=9000)
+        os.replace(self.queue / "one.jsonl.mark", self.queue / "one.jsonl.m3")
+        self.answer("one", age=9500)
+        runner.run_signals(self.root)
+        self.assertEqual((len(self.read), self.signals()["failures"]), (1, 0))
+        self.assertEqual({p.suffix for p in self.queue.iterdir()}, {".seen"})
+
     def test_process_killed_during_m3_still_owes_it(self):
         self.answer("one", age=9000)
         with mock.patch.object(runner, "mine_conversation", side_effect=KeyboardInterrupt):
@@ -462,6 +502,18 @@ class SignalsTest(Base):
                                   input=json.dumps({"transcript_path": str(self.home / "t.jsonl")})).returncode
         self.assertEqual(run(), 0)
         spool = self.root / "signals-spool"
+        for i in range(24):
+            (spool / "{}-1.txt".format(i)).write_text("Decision: old signal {}.\n".format(i))
+        with mock.patch.dict(os.environ, {"EIDETIC_SPOOL_MAX": "26"}):
+            self.assertEqual((run(), run()), (0, 75))     # 26 are kept, a 27th is not accepted
+        self.assertEqual(len(list(spool.iterdir())), 26)
+        filed = self.root / "filed"
+        self.fake_program("compound.py", "import sys\nopen(%r, 'a').write(sys.stdin.read())\n" % str(filed))
+        self.assertEqual((run(), run()), (0, 0))          # recovery files every one of them
+        self.assertEqual([filed.read_text().count("old signal %d." % i) for i in range(24)], [1] * 24)
+        self.assertEqual(list(spool.iterdir()), [])
+        self.fake_program("compound.py", "raise SystemExit(1)\n")
+        self.assertEqual(run(), 0)
         self.assertIn("keep the queue", "".join(p.read_text() for p in spool.iterdir()))
         os.replace(spool, self.root / "spool-before")
         spool.write_text("no folder can be made here")

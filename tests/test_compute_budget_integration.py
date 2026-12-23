@@ -147,6 +147,7 @@ print("ok")
         conn.execute("INSERT INTO vectors VALUES(1, 'card', 'name', '', ?, ?, 1)",
                      (digest, b"previous vector"))
         conn.execute("INSERT INTO meta VALUES('test-stamp', 'old')")
+        embed._stamp_geometry(conn)
         conn.commit()
         conn.close()
         return index_path, vector_path

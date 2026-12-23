@@ -384,6 +384,15 @@ def embed_query_texts(texts):
     return result
 
 
+def _stamp_geometry(vec_conn):
+    """Which embedder built this store. The fastembed release is part of it: a
+    full rebuild embeds every chunk under the current one, and the search-time
+    guard degrades to FTS the moment the live release differs."""
+    for key, setting in (("model", MODEL_NAME), ("dim", str(VECTOR_DIM)), ("hash_scheme", HASH_SCHEME),
+                         ("fastembed_version", _fastembed_version()), ("embed_engine", _engine_stamp())):
+        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, setting))
+
+
 def run_full(index_db_path, vector_db_path):
     apply_background_policy()
     index_conn = None
@@ -430,14 +439,7 @@ def run_full(index_db_path, vector_db_path):
                 )
             total += len(batch)
         # Stamp which model/dim built this db -> detect silent model drift on next run.
-        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('model',?)", (MODEL_NAME,))
-        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('dim',?)", (str(VECTOR_DIM),))
-        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('hash_scheme',?)", (HASH_SCHEME,))
-        # Stamp the fastembed release too: a full rebuild embeds every chunk under
-        # the CURRENT fastembed, so this records the geometry of the whole db. The
-        # search-time guard degrades to FTS the moment the live fastembed differs.
-        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('fastembed_version',?)", (_fastembed_version(),))
-        vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('embed_engine',?)", (_engine_stamp(),))
+        _stamp_geometry(vec_conn)
         vec_conn.commit()
     except Exception as e:
         if vec_conn is not None:
@@ -473,12 +475,18 @@ def keep_known_vectors(index_conn, vec_conn):
 
     Returns ({content_hash: [chunk row, ...]} still without a vector, counts).
     """
-    if not _vector_meta_ok(vec_conn):
-        # Rows of two geometries under one stamp cannot be told apart later.
-        raise RuntimeError("vectors.db belongs to another embedder; run index.sh --full")
+    # Rows of two geometries under one stamp cannot be told apart later.
+    empty = vec_conn.execute("SELECT 1 FROM vectors LIMIT 1").fetchone() is None
+    if not empty:
+        if not _vector_meta_ok(vec_conn):
+            raise RuntimeError("vectors.db belongs to another embedder; run index.sh --full")
+        if vec_conn.execute("SELECT 1 FROM meta WHERE key = 'model'").fetchone() is None:
+            raise RuntimeError("vectors.db does not say which embedder built it; run index.sh --full")
     missing, moves, kept = {}, [], set()
     vec_conn.execute("BEGIN IMMEDIATE")
     try:
+        if empty:
+            _stamp_geometry(vec_conn)
         existing, by_hash = {}, {}
         for chunk_id, path, heading, digest, mtime in vec_conn.execute(
                 "SELECT chunk_id, path, section_heading, content_hash, mtime FROM vectors"):

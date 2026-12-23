@@ -102,7 +102,7 @@ class VectorReuseTest(unittest.TestCase):
         self.write_index([(1, "a", "one"), (2, "a", "two")])
         self.run_model()
         conn = sqlite3.connect(self.vectors)
-        conn.execute("INSERT INTO meta VALUES ('model', 'another-model')")
+        conn.execute("UPDATE meta SET value = 'another-model' WHERE key = 'model'")
         conn.commit()
         before = conn.execute("SELECT * FROM vectors ORDER BY 1").fetchall()
         self.write_index([(1, "a", "one"), (3, "a", "new", 2)])
@@ -113,6 +113,24 @@ class VectorReuseTest(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assertEqual(conn.execute("SELECT * FROM vectors ORDER BY 1").fetchall(), before)
         conn.close()
+
+    def test_store_made_by_incremental_runs_knows_its_embedder(self):
+        self.write_index([(1, "a", "one")])
+        self.run_model()
+        self.write_index([(1, "a", "one"), (2, "a", "two")])
+        with mock.patch.object(embed, "MODEL_NAME", "later-model"), self.assertRaises(RuntimeError):
+            embed.run_incremental(self.index, self.vectors)
+        self.run_model()
+        self.assert_aligned()
+
+    def test_store_of_unknown_origin_is_refused(self):
+        self.write_index([(1, "a", "one")])
+        self.run_model()
+        with sqlite3.connect(self.vectors) as conn:
+            conn.execute("DELETE FROM meta")
+        conn.close()
+        with self.assertRaises(RuntimeError):
+            embed.run_reuse(self.index, self.vectors)
 
     def test_empty_index_keeps_the_vectors(self):
         self.write_index([(1, "a", "one")])

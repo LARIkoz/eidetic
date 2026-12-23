@@ -67,6 +67,10 @@ SIGNAL_LIMIT = 700           # one conversation
 SIGNAL_WINDOWS = 4           # extractions of one conversation in one round
 SIGNAL_TAIL = 2000000        # bytes read of a conversation seen for the first time
 SEEN_DAYS = 30
+SIGNAL_SHORTEST = 1000       # the hook does not look at anything shorter
+UNREADABLE = 74              # EX_IOERR
+SILENT = (75, 124)           # the model does not answer: end the round
+SIGNAL_TRIES = 5             # failures of one conversation by itself, then *.failed
 SIGNAL_WAIT = 1200           # an abandoned request can occupy a model server this long
 STATE, SIGNAL_STATE = ".maintenance-state.json", ".signals-state.json"
 LOCK, SIGNAL_LOCK = ".maintenance.lock", ".signals.lock"
@@ -453,7 +457,8 @@ def ripe_marks(queue, now):
     leaves an existing one alone, so its mtime is the first unread answer.
 
     <name>.mark  has unread text          <name>.seen  offset read so far
-    <name>.m3    read, M3 still to come   *.work       in progress"""
+    <name>.m3    read, M3 still to come   *.work       in progress
+    *.failed     given up after several tries, kept for a person"""
     delay = number("EIDETIC_SIGNAL_DELAY", 3600)
     found = [(mtime(path) or 0, path) for path in queue.iterdir() if path.suffix in (".mark", ".m3")]
     return [path for made, path in sorted(found) if not 0 <= now - made < delay]
@@ -502,6 +507,8 @@ def read_conversation(transcript, project, base, end):
         if code:
             return code, False
         reached = read_offset(following)
+        if reached is None and size >= SIGNAL_SHORTEST:
+            return UNREADABLE, False
         if reached is None or reached <= start:
             return 0, True   # too short yet, or a line still being written: with the next answer
         start = reached
@@ -519,21 +526,24 @@ def mine_conversation(root, transcript):
 
 def run_conversations(root, marks):
     """One request at a time for the whole machine; the first failure ends the round."""
-    end, done = time.time() + SIGNAL_SECONDS, 0
+    end, done, failed = time.time() + SIGNAL_SECONDS, 0, 0
     for mark in marks:
         if time.time() >= end or (root / ".signals-off").exists():
             break
+        if not mark.exists():
+            continue   # an .m3 that went along with its .mark in this round
         work = take(mark)
-        transcript, _, project = work.read_text(encoding="utf-8").strip().partition("\n")
+        transcript, project = (work.read_text(encoding="utf-8").splitlines() + ["", ""])[:2]
         if not os.path.isfile(transcript):
             work.unlink()
             continue
         if mark.suffix == ".mark":
             code, complete = read_conversation(transcript, project, mark.with_suffix(""), end)
             if code or not complete:
-                put_back(work)
-                if code:
+                put_back(work, code)
+                if code in SILENT:
                     return code, "extraction failed after {} conversations".format(done)
+                failed += bool(code)
                 continue
             # M3 is owed from here on, also if this process dies.
             mark = mark.with_suffix(".m3")
@@ -541,11 +551,15 @@ def run_conversations(root, marks):
             work = take(mark)
         code = mine_conversation(root, transcript)
         if code:
-            put_back(work)
-            return code, "M3 failed after {} conversations".format(done)
+            put_back(work, code)
+            if code in SILENT:
+                return code, "M3 failed after {} conversations".format(done)
+            failed += 1
+            continue
         work.unlink()
         done += 1
-    return 0, "{} conversations read".format(done)
+    line = "{} conversations read, {} failed".format(done, failed)
+    return (1 if failed and not done else 0), NOTE + line if failed else line
 
 
 def take(mark):
@@ -555,10 +569,18 @@ def take(mark):
     return work
 
 
-def put_back(work):
-    """To the end of the queue: one unreadable conversation must not block the rest."""
+def put_back(work, code=0):
+    """To the end of the queue: one unreadable conversation must not block the
+    rest. Failures of its own are counted as lines behind the two of the mark; a
+    silent model or a killed run is not its fault."""
+    target = work.with_suffix("")
+    if code and code not in SILENT:
+        with open(work, "a", encoding="utf-8") as f:
+            f.write("failed {}\n".format(code))
+        if work.read_text(encoding="utf-8").count("\nfailed ") >= SIGNAL_TRIES:
+            target = work.with_suffix(".failed")
     work.touch()
-    os.replace(work, work.with_suffix(""))
+    os.replace(work, target)
 
 
 def run_signals(root):
@@ -569,8 +591,10 @@ def run_signals(root):
         put_back(work)
     state = load_state(root, SIGNAL_STATE)
     now = time.time()
+    owed = {path.name.split(".jsonl")[0] for path in queue.iterdir() if path.suffix != ".seen"}
     for seen in queue.glob("*.seen"):   # offsets of conversations long over
-        if now - (mtime(seen) or now) > SEEN_DAYS * 86400:
+        if (now - (mtime(seen) or now) > SEEN_DAYS * 86400
+                and seen.name.split(".jsonl")[0] not in owed):
             seen.unlink()
     marks = ripe_marks(queue, now)
     if (marks and may_try(state.get("signals", {}), now)
@@ -656,6 +680,7 @@ def status(root, now=None):
     now = time.time() if now is None else now
     state = load_state(root)
     running = is_locked(root / LOCK)
+    given_up = len(list((root / "signals-queue").glob("*.failed")))
     signals = load_state(root, SIGNAL_STATE).get("signals")
     if signals:
         state["signals"] = signals
@@ -682,6 +707,8 @@ def status(root, now=None):
     vault = state.get("vault", {})
     if stored(vault, "last_ok"):
         parts.append("vault {} old".format(age_text(now - stored(vault, "last_ok"))))
+    if given_up:
+        parts.append("{} conversations given up (signals-queue/*.failed)".format(given_up))
     for name, record in sorted(state.items()):
         failures = int(stored(record, "failures"))
         if record.get("error") == "interrupted" and (

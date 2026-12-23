@@ -382,6 +382,23 @@ class HookRoutingTest(unittest.TestCase):
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(m3_hook.main(["m3_hook.py", self.transcript]), 75)
 
+    def test_crash_and_broken_agent_lane_are_reported_to_the_runner(self):
+        import m3_agent_lane
+        meta = {"error": None, "turns": 2}
+
+        def codes():
+            with redirect_stdout(io.StringIO()):
+                plain = m3_hook.main(["m3_hook.py", self.transcript])
+                with mock.patch.dict(os.environ, {"EIDETIC_SIGNALS_NOW": "1"}):
+                    return plain, m3_hook.main(["m3_hook.py", self.transcript])
+        with mock.patch.object(miner, "mine_transcript", side_effect=OSError("disk")):
+            self.assertEqual(codes(), (0, 1))
+        with mock.patch.object(miner, "mine_transcript", return_value=([], meta)):
+            self.assertEqual(codes(), (0, 0))
+            with mock.patch.dict(os.environ, {"EIDETIC_M3_AGENT_LANE": "on"}), \
+                    mock.patch.object(m3_agent_lane, "drain", side_effect=RuntimeError("broken")):
+                self.assertEqual(codes(), (0, 1))
+
     def test_two_runs_second_is_all_cache_hits(self):
         cands = [dict(VALID_RECALL, session_id="sess-42", project_slug=""),
                  dict(VALID_ACQ, session_id="sess-42", project_slug="")]

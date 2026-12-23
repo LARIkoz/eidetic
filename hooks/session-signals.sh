@@ -516,6 +516,8 @@ spool_signals() {
     # done) — never drop them silently. Spool to disk; the next session-end
     # drains the spool under the lock before compounding its own signals.
     mkdir -p "$SPOOL_DIR" 2>/dev/null || return 1
+    # Full: accept nothing more, so that the caller keeps the conversation.
+    [ "$(find "$SPOOL_DIR" -maxdepth 1 -type f -name '*.txt' | wc -l)" -lt "${EIDETIC_SPOOL_MAX:-100}" ] || return 1
     chmod 700 "$SPOOL_DIR" 2>/dev/null || true
     printf '%s\n' "$RESULT" > "$SPOOL_DIR/$(date +%s)-$$.txt" 2>/dev/null || return 1
 }
@@ -530,12 +532,7 @@ if [ -f "$LOCK_RUNNER" ]; then
             spooled=$(find "$spool_dir" -maxdepth 1 -type f -name "*.txt" 2>/dev/null | sort)
         fi
         if [ -n "$spooled" ]; then
-            count=$(printf "%s\n" "$spooled" | wc -l | tr -d "[:space:]")
-            if [ "$count" -gt 20 ]; then
-                printf "%s\n" "$spooled" | head -n $((count - 20)) | while IFS= read -r f; do rm -f "$f"; done
-                echo "session-signals: spool cap — dropped $((count - 20)) oldest of $count spooled signal files" >&2
-                spooled=$(printf "%s\n" "$spooled" | tail -n 20)
-            fi
+            spooled=$(printf "%s\n" "$spooled" | sed -n "1,20p")   # oldest first, the rest next time
             # One stream: spooled signals (oldest first) + this session on stdin.
             # Spool files are removed ONLY after compound ran under the lock.
             if { printf "%s\n" "$spooled" | while IFS= read -r f; do cat "$f"; done; cat; } | python3 "$2" "$3" 2>/dev/null; then

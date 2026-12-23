@@ -71,11 +71,13 @@ def _reexec_under_sdk_python():
 
 
 def _result(silent, tally, agent):
-    """75 tells the maintenance runner to wait before the next conversation; any
-    other caller keeps getting 0."""
+    """75 tells the maintenance runner that the model is silent, 1 that this
+    conversation failed; any other caller keeps getting 0."""
     if os.environ.get("EIDETIC_SIGNALS_NOW") != "1":
         return 0
     agent_tally = (agent or {}).get("tally") or {}
+    if (agent or {}).get("status") == "error":
+        return 1
     failed = silent or any("judge_unavailable" in t or "miner_error" in t for t in (tally, agent_tally))
     return 75 if failed else 0
 
@@ -177,6 +179,8 @@ def main(argv):
         return _result(silent, acq_tally, agent)
     except Exception as exc:  # a Stop hook must never break the session close
         print(json.dumps({"m3_driver": "error", "error": repr(exc)[:200]}))
+        if os.environ.get("EIDETIC_SIGNALS_NOW") == "1":
+            return 1
     return 0
 
 
