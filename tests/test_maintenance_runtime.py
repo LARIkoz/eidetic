@@ -314,7 +314,9 @@ sys.exit(75)
         for name in ("maintenance.sh", "maintenance_runner.py", "assemble_context.py", "constants.py"):
             (runtime / "bin" / name).write_bytes((REPO / "bin" / name).read_bytes())
         output = self.root / "flags"
-        (runtime / "bin/index.sh").write_text('#!/bin/bash\nprintf "%s|%s|%s" "$1" "$EIDETIC_CONFIDENCE_EVENTS" "$EIDETIC_M2_SYNTHESIS" > "$FLAGS_OUT"\n')
+        (runtime / "bin/index_impl.py").write_text(
+            "import os, sys\nopen(os.environ['FLAGS_OUT'], 'w').write('|'.join((sys.argv[1], "
+            "os.environ['EIDETIC_CONFIDENCE_EVENTS'], os.environ['EIDETIC_M2_SYNTHESIS'])))\n")
         env = dict(os.environ, HOME=str(self.root), EIDETIC_MEMORY_SYSTEM=str(runtime), FLAGS_OUT=str(output),
                    EIDETIC_CONFIDENCE_EVENTS="off", EIDETIC_M2_SYNTHESIS="off")
         p = subprocess.run(["/bin/bash", str(runtime / "bin/maintenance.sh"), "run"],

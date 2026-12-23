@@ -30,6 +30,15 @@ def wait_for(condition, seconds=20):
     return False
 
 
+def gone(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    stat = Path("/proc/{}/stat".format(pid))   # an unreaped orphan is dead too
+    return stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="eidetic-runner-")
@@ -118,7 +127,9 @@ class ScheduleTest(Base):
             with self.assertRaises(KeyboardInterrupt):
                 runner.run_all(self.root)
         self.assertEqual(self.state()["index"]["failures"], 1)
-        runner.run_all(self.root)
+        later = time.time() + runner.LONGEST_STEP   # killed at the end of its limit
+        with mock.patch.object(runner.time, "time", lambda: later):
+            runner.run_all(self.root)
         self.assertEqual(self.calls, [])
 
     def test_clock_set_back_does_not_block_forever(self):
@@ -242,22 +253,31 @@ class CommandTest(Base):
         self.assertIn("timed out", line)
         pid = int(pid_file.read_text())
 
-        def gone():
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return True
-            stat = Path("/proc/{}/stat".format(pid))   # an unreaped orphan is dead too
-            return stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
-        self.assertTrue(wait_for(gone))
+        self.assertTrue(wait_for(lambda: gone(pid)))
 
     def test_last_line_and_exit_code(self):
         self.assertEqual(runner.run_command(["/bin/bash", "-c", "echo a; echo b >&2; exit 3"], 10), (3, "b"))
 
+    def test_step_ends_by_itself_when_the_runner_is_killed(self):
+        pid_file = self.home / "pid"
+        source = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import maintenance_runner as r;"
+            "real = r.signal.alarm; r.signal.alarm = lambda s: real(s - 30);"
+            "r.run_command([sys.executable, '-c',"
+            " 'import os,sys,time; open(sys.argv[1],\"w\").write(str(os.getpid())); time.sleep(60)',"
+            " sys.argv[2]], 3)")
+        process = subprocess.Popen([sys.executable, "-c", source, str(REPO / "bin"), str(pid_file)])
+        self.assertTrue(wait_for(lambda: pid_file.exists() and pid_file.read_text()))
+        process.kill()
+        process.wait(timeout=10)
+        pid = int(pid_file.read_text())
+        os.kill(pid, 0)   # outlived the runner ...
+        self.assertTrue(wait_for(lambda: gone(pid)))   # ... but not its limit
+
     def test_terminated_runner_stops_its_step(self):
         install(self)
-        (self.root / "bin/index.sh").write_text(
-            '#!/bin/bash\necho $$ > "$EIDETIC_MEMORY_SYSTEM/step.pid"\nexec sleep 60\n')
+        (self.root / "bin/index_impl.py").write_text(
+            'import os, time\nopen(os.environ["EIDETIC_MEMORY_SYSTEM"] + "/step.pid", "w").write(str(os.getpid()))\ntime.sleep(60)\n')
         self.mark()
         process = subprocess.Popen(["/bin/bash", str(self.root / "bin/maintenance.sh"), "run"])
         self.addCleanup(lambda: process.poll() is None and process.kill())
@@ -364,7 +384,7 @@ class HookTest(Base):
         self.assertEqual(self.state()["index"]["failures"], 0, self.state())
         (self.root / "db/vectors.db").touch()
         (self.root / "bin/embed.py").write_text("raise SystemExit('session start must not embed')")
-        (self.root / "bin/index.sh").write_text("#!/bin/bash\nsleep 300\n")
+        (self.root / "bin/index_impl.py").write_text("import time; time.sleep(300)")
         writer = sqlite3.connect(self.root / "db/index.db", isolation_level=None)
         self.addCleanup(writer.close)
         writer.execute("BEGIN IMMEDIATE")
@@ -389,6 +409,14 @@ class HookTest(Base):
         result = self.hook("smart-memory-inject.sh")
         self.assertIn("last good one", result.stdout)
         self.assertEqual(self.rules.read_text(), good)
+
+    def test_missing_index_keeps_the_last_context_and_asks_for_a_run(self):
+        (self.root / ".maintenance-off").touch()
+        self.rules.parent.mkdir(parents=True)
+        self.rules.write_text("last good")
+        self.hook("smart-memory-inject.sh")
+        self.assertEqual(self.rules.read_text(), "last good")
+        self.assertTrue((self.root / ".maintenance-wanted").exists())
 
     def test_edited_and_deleted_notes_reach_the_next_context(self):
         self.run_maintenance()
@@ -419,13 +447,14 @@ class HookTest(Base):
             finally:
                 conn.close()
         self.assertEqual(indexed(), 1)
-        self.addCleanup(private.chmod, 0o700)
-        private.chmod(0)
-        self.mark()
-        self.run_maintenance()
-        self.assertEqual(self.state()["index"]["failures"], 0, self.state())
-        self.assertEqual(indexed(), 1)
-        private.chmod(0o700)
+        for folder, mode in ((private, 0), (skills, 0o100)):   # 0o100: open by name, not listable
+            self.addCleanup(folder.chmod, 0o700)
+            folder.chmod(mode)
+            self.mark()
+            self.run_maintenance()
+            self.assertEqual(self.state()["index"]["failures"], 0, self.state())
+            self.assertEqual(indexed(), 1, oct(mode))
+            folder.chmod(0o700)
         shutil.rmtree(private / "skill")
         self.mark()
         self.run_maintenance()

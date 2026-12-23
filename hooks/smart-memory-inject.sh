@@ -72,23 +72,30 @@ find_project_memory_fallback() {
     return 1
 }
 
-# Fallback: if memory system is not ready, use only the CWD-matching project MEMORY.md.
+# Text index, drift check and vectors belong to bin/maintenance_runner.py. Ask
+# for a run (the Stop hook does the same) and go on with the last good index.
+if [ -f "$HOME/.claude/hooks/semantic-maintenance.sh" ]; then
+    EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" /bin/bash "$HOME/.claude/hooks/semantic-maintenance.sh" </dev/null >/dev/null 2>&1 || true
+fi
+
+# Not ready yet: keep the last good context; without one, use the CWD-matching
+# project MEMORY.md.
 if [ ! -f "$DB" ] || [ ! -f "$SEARCH" ]; then
+    if [ -s "$RULES_FILE" ]; then
+        echo "⚠️  Eidetic index is missing; using the last good context"
+        exit 0
+    fi
     fallback_memory="$(find_project_memory_fallback || true)"
     if [ -n "$fallback_memory" ]; then
         mkdir -p "$(dirname "$RULES_FILE")"
-        head -200 "$fallback_memory" > "$RULES_FILE" 2>/dev/null || true
+        if fallback_tmp="$(mktemp "$RULES_FILE.XXXXXX")" && head -200 "$fallback_memory" > "$fallback_tmp"; then
+            mv -f "$fallback_tmp" "$RULES_FILE"
+        fi
         echo "Memory context: fallback to project MEMORY.md (index not ready)"
         exit 0
     fi
     echo "Memory context: no index, no project MEMORY.md"
     exit 0
-fi
-
-# Text index, drift check and vectors belong to bin/maintenance_runner.py. Ask
-# for a run (the Stop hook does the same) and go on with the last good index.
-if [ -f "$HOME/.claude/hooks/semantic-maintenance.sh" ]; then
-    EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" /bin/bash "$HOME/.claude/hooks/semantic-maintenance.sh" </dev/null >/dev/null 2>&1 || true
 fi
 
 # Code index for the CWD project (if tree-sitter is available), detached: it

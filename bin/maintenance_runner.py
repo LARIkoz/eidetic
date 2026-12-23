@@ -39,6 +39,7 @@ import time
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
 BACKOFF = (300, 900, 3600, 21600)
+LONGEST_STEP = 900
 INTERVAL = 300
 INDEX_MAX_AGE = 6 * 3600     # catch edits made without any hook
 DRIFT_INTERVAL = 6 * 3600    # drift_check.py keeps its own 24 h throttle
@@ -118,7 +119,7 @@ def stored(record, key):
 
 def may_try(record, now):
     """A next_try further away than the longest wait means the clock was set back."""
-    return not now < stored(record, "next_try") <= now + BACKOFF[-1]
+    return not now < stored(record, "next_try") <= now + BACKOFF[-1] + LONGEST_STEP
 
 
 def older_than(record, key, seconds, now):
@@ -174,10 +175,12 @@ def _stop_group(process):
 
 def run_command(command, timeout, environment=None):
     """(return code, last output line). A run that is cut short takes its whole
-    process group with it."""
+    process group with it. The alarm survives exec and ends the step even if
+    this runner was killed and can no longer enforce the limit."""
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
                                    stderr=subprocess.STDOUT, start_new_session=True,
+                                   preexec_fn=lambda: signal.alarm(int(timeout) + 30),
                                    env=dict(os.environ, **(environment or {})))
         try:
             code = process.wait(timeout=timeout)
@@ -203,7 +206,9 @@ def index_due(root, record, now):
 
 
 def run_index(root):
-    return run_command(["/bin/bash", str(BIN / "index.sh"), "--lexical-only"], 300,
+    # Not through index.sh: the alarm ends one process, so a step must be one.
+    return run_command([sys.executable, str(BIN / "index_impl.py"), "--lexical-only",
+                        str(root / "db" / "index.db")], 300,
                        {"EIDETIC_INDEX_LOCK_TIMEOUT": "30", "EIDETIC_RESOURCE_WAIT_SECONDS": "30"})
 
 
@@ -233,7 +238,7 @@ def vault_signature():
 
 def run_vault(target):
     return run_command([sys.executable, str(BIN / "export_vault.py"), target, "--delta",
-                        "--no-polish", "--no-synthesize"], 900)
+                        "--no-polish", "--no-synthesize"], LONGEST_STEP)
 
 
 def attempt(root, state, name, action, on_success=None):
@@ -243,7 +248,7 @@ def attempt(root, state, name, action, on_success=None):
     failures = int(stored(record, "failures")) + 1
     wait = BACKOFF[min(failures, len(BACKOFF)) - 1]
     record.update(failures=failures, last_try=started, error="interrupted",
-                  next_try=started + wait)
+                  next_try=started + LONGEST_STEP + wait)
     record.pop("waiting", None)
     save_state(root, state)
     try:

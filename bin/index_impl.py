@@ -1429,15 +1429,22 @@ def run_full(conn, files):
 
 
 def _unreadable(path):
-    """True when the path cannot be checked, as opposed to being gone. A
-    background process may lack access to a linked folder; that must not drop
-    its rules from the index."""
+    """True when the scan could not have seen the path, as opposed to it being
+    gone. A background process may lack access to a linked folder; that must
+    not drop its rules from the index."""
     try:
         os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return False
     except OSError:
         return True
+    # It exists, so the scan missed it: out of scope now, or one of the folders
+    # the scan lists (at most three levels up) cannot be listed.
+    folder = path
+    for _ in range(3):
+        folder = os.path.dirname(folder)
+        if not os.access(folder, os.R_OK | os.X_OK):
+            return True
     return False
 
 
