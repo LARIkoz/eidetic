@@ -14,6 +14,9 @@ MEMORY_SYSTEM="${EIDETIC_MEMORY_SYSTEM:-$HOME/.claude/memory-system}"
 # Off switches: while either file exists, no signal extraction and no M3 mining.
 [ ! -e "$MEMORY_SYSTEM/.signals-off" ] || exit 0
 [ ! -e "$MEMORY_SYSTEM/.maintenance-off" ] || exit 0
+# A model session started below runs the user's Stop hooks too: never extract from
+# an extraction, and never touch the offset file of the outer run.
+[ -z "${EIDETIC_SIGNALS_INSIDE:-}" ] || exit 0
 INPUT=$(cat)
 
 # Called after an answer: only leave a mark, one per conversation, and start
@@ -35,6 +38,7 @@ if [ "${EIDETIC_SIGNALS_NOW:-}" != "1" ]; then
     exit 0
 fi
 PROJECT_DIR="${EIDETIC_PROJECT_DIR:-$PWD}"
+export EIDETIC_SIGNALS_INSIDE=1
 
 COMPOUND="$MEMORY_SYSTEM/bin/compound.py"
 INDEX="$MEMORY_SYSTEM/bin/index.sh"
@@ -418,10 +422,13 @@ try:
                 pass
 except OSError:
     sys.exit(0)
+# Half of an emoji pair can be parsed but not printed. The offset goes last: it
+# says that these turns were handed over.
+sys.stdout.buffer.write('\n'.join(lines[-max_turns:]).encode('utf-8', 'replace') + b'\n')
+sys.stdout.flush()
 if following:
     with open(following, 'w') as f:
         f.write(str(end))
-print('\n'.join(lines[-max_turns:]))
 PYEOF
 )
 
@@ -459,8 +466,11 @@ RESULT="EMPTY"
 # can kick the extension. At true session end (Stop hook) the var is unset, so
 # the normal Claude-first → codex-fallback order applies.
 SIGNAL_ROUTE="none"
-if [ -z "${EIDETIC_SIGNAL_SKIP_CLAUDE:-}" ] && CLAUDE_RESULT=$(run_claude_extraction "$PROMPT_FILE" 2>/dev/null); then
+CLAUDE_ANSWERED=""
+if [ -z "${EIDETIC_SIGNAL_SKIP_CLAUDE:-}" ] && [ "$SIGNAL_LOCAL_ONLY" != "1" ] \
+        && CLAUDE_RESULT=$(run_claude_extraction "$PROMPT_FILE" 2>/dev/null); then
     RESULT=$(filter_signal_lines "$CLAUDE_RESULT")
+    CLAUDE_ANSWERED=1
     is_empty_result "$RESULT" || SIGNAL_ROUTE="claude"
 fi
 # A successful local or agy answer of EMPTY means "nothing notable": no second model is asked.
@@ -492,6 +502,10 @@ if [ "$SIGNAL_ROUTE" = "none" ]; then
     fi
 fi
 rm -f "$PROMPT_FILE"
+# Claude found nothing and no other route could be asked: that is an answer.
+if [ "$SIGNAL_ROUTE" = "none" ] && [ -n "$CLAUDE_ANSWERED" ]; then
+    SIGNAL_ROUTE="claude"
+fi
 SIGNAL_LINES=$(printf '%s\n' "$RESULT" | grep -c -E '^(Decision|Rule|Worked|Failed|Knowledge):' || true)
 signal_log "route=$SIGNAL_ROUTE lines=${SIGNAL_LINES:-0}"
 # No route answered: tell the runner, which keeps the conversation and waits.
@@ -519,7 +533,9 @@ spool_signals() {
     # Full: accept nothing more, so that the caller keeps the conversation.
     [ "$(find "$SPOOL_DIR" -maxdepth 1 -type f -name '*.txt' | wc -l)" -lt "${EIDETIC_SPOOL_MAX:-100}" ] || return 1
     chmod 700 "$SPOOL_DIR" 2>/dev/null || true
-    printf '%s\n' "$RESULT" > "$SPOOL_DIR/$(date +%s)-$$.txt" 2>/dev/null || return 1
+    # Under its final name only when complete: another run may be reading the spool.
+    local part="$SPOOL_DIR/$(date +%s)-$$"
+    printf '%s\n' "$RESULT" > "$part.part" 2>/dev/null && mv -f "$part.part" "$part.txt" || return 1
 }
 
 if [ -f "$LOCK_RUNNER" ]; then

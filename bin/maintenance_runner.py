@@ -35,6 +35,7 @@ Settings (process environment, then `env` in settings.json, then local.env):
 import argparse
 import fcntl
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -447,7 +448,7 @@ def gateway_reason():
         urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=5).close()
     except urllib.error.HTTPError as exc:
         return "model server answers {}".format(exc.code) if exc.code >= 500 else ""
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         return "model server not reachable ({})".format(type(exc).__name__)
     return ""
 
@@ -468,7 +469,8 @@ def signal_environment():
     """One conversation may cost only a few requests, and an answer may take
     longer than usual: giving up early leaves the request in the server's queue.
     No step here may load the embedding model for one line of text."""
-    return {"EIDETIC_SIGNALS_NOW": "1", "EIDETIC_VECTOR_GATE": "off", "EIDETIC_M3_DRAIN_CAP": "1",
+    return {"EIDETIC_SIGNALS_NOW": "1", "EIDETIC_SIGNALS_INSIDE": "",
+            "EIDETIC_VECTOR_GATE": "off", "EIDETIC_M3_DRAIN_CAP": "1",
             "EIDETIC_SIGNAL_LOCAL_TIMEOUT": os.environ.get("EIDETIC_SIGNAL_LOCAL_TIMEOUT", "300")}
 
 
@@ -528,10 +530,11 @@ def mine_conversation(root, transcript):
 
 
 def run_conversations(root, marks):
-    """One request at a time for the whole machine; the first failure ends the round."""
+    """One request at a time for the whole machine; a silent model ends the round."""
     end, done, failed = time.time() + SIGNAL_SECONDS, 0, 0
     for mark in marks:
-        if time.time() >= end or (root / ".signals-off").exists():
+        if (time.time() >= end or (root / ".signals-off").exists()
+                or (root / ".maintenance-off").exists()):
             break
         if not mark.exists():
             continue   # an .m3 that went along with its .mark in this round
@@ -600,7 +603,8 @@ def run_signals(root):
         put_back(work)
     state = load_state(root, SIGNAL_STATE)
     now = time.time()
-    owed = {path.name.split(".jsonl")[0] for path in queue.iterdir() if path.suffix != ".seen"}
+    owed = {path.name.split(".jsonl")[0] for path in queue.iterdir()
+            if path.suffix not in (".seen", ".next")}
     for seen in queue.glob("*.seen"):   # offsets of conversations long over
         if (now - (mtime(seen) or now) > SEEN_DAYS * 86400
                 and seen.name.split(".jsonl")[0] not in owed):

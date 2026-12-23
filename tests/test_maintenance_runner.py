@@ -1,6 +1,7 @@
 """One runner per machine: hooks only mark, failures wait, pressure defers."""
 
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -551,6 +552,80 @@ class SignalsTest(Base):
         os.replace(spool, self.root / "spool-before")
         spool.write_text("no folder can be made here")
         self.assertEqual(run(), 75)
+
+    def claude(self, body):
+        """The environment for a hook whose Claude program runs `body`; no other route."""
+        tools = self.home / "tools"
+        tools.mkdir(exist_ok=True)
+        for name, text in (("claude", body), ("codex", "exit 1\n")):
+            (tools / name).write_text("#!/bin/bash\n" + text)
+            (tools / name).chmod(0o755)
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith("EIDETIC_SIGNAL")}
+        return dict(environment, EIDETIC_SIGNALS_NOW="1", CODEX_BATCH_BIN=str(tools / "codex"),
+                    CLAUDE_BATCH_BIN=str(tools / "claude"), PATH=str(tools) + os.pathsep + os.environ["PATH"])
+
+    def now(self, name, environment, **more):
+        return subprocess.run(["/bin/bash", str(self.hook)], text=True, timeout=60, capture_output=True,
+                              env=dict(environment, **more),
+                              input=json.dumps({"transcript_path": str(self.home / (name + ".jsonl"))}))
+
+    def test_claude_alone_that_finds_nothing_has_answered(self):
+        self.talk("t", 0, 5)
+        self.assertEqual(self.now("t", self.claude("echo EMPTY\n")).returncode, 0)
+        self.assertEqual(self.now("t", self.claude("exit 1\n")).returncode, 75)
+
+    def test_local_only_never_starts_claude(self):
+        self.talk("t", 0, 5)
+        started = self.home / "started"
+        environment = self.claude("touch '%s'\necho EMPTY\n" % started)
+        self.assertEqual(self.now("t", environment, EIDETIC_SIGNAL_LOCAL_ONLY="1").returncode, 75)
+        self.assertFalse(started.exists())
+        self.now("t", environment)
+        self.assertTrue(started.exists())
+
+    def test_stop_hook_of_the_model_session_does_nothing(self):
+        self.talk("t", 0, 5)
+        self.talk("inner", 0, 9)
+        starts, offset = self.home / "starts", self.home / "offset"
+        environment = self.claude(
+            "echo x >> '%s'\n[ $(wc -l < '%s') -lt 3 ] || exit 1\n"
+            "echo '{\"transcript_path\": \"%s\"}' | /bin/bash '%s'\necho EMPTY\n"
+            % (starts, starts, self.home / "inner.jsonl", self.hook))
+        self.assertEqual(self.now("t", environment, EIDETIC_SIGNAL_FROM="0",
+                                  EIDETIC_SIGNAL_NEXT=str(offset)).returncode, 0)
+        self.assertEqual(starts.read_text(), "x\n")
+        self.assertEqual(int(offset.read_text()), (self.home / "t.jsonl").stat().st_size)
+
+    def test_half_an_emoji_does_not_lose_the_turns(self):
+        self.talk("t", 0, 5)
+        with open(self.home / "t.jsonl", "a") as f:
+            f.write('{"message": {"role": "user", "content": "half \\ud83d of it"}}\n')
+        asked = self.home / "asked"
+        self.now("t", self.claude("cat \"$2\" > '%s'\necho EMPTY\n" % asked),
+                 EIDETIC_SIGNAL_FROM="0", EIDETIC_SIGNAL_NEXT=str(self.home / "offset"))
+        self.assertIn("turn-4.", asked.read_text())
+        self.assertIn("half ? of it", asked.read_text())
+
+    def test_server_that_does_not_speak_http_is_a_reason_to_wait(self):
+        with mock.patch.object(runner.urllib.request.OpenerDirector, "open",
+                               side_effect=http.client.BadStatusLine("SSH-2.0")), \
+                mock.patch.dict(os.environ, {"EIDETIC_SIGNAL_PROBE_URL": "http://127.0.0.1:9/"}):
+            self.assertIn("not reachable", runner.gateway_reason())
+
+    def test_off_switch_ends_a_round_under_way(self):
+        self.answer("one", age=9000)
+        self.answer("two", age=8000)
+
+        def read(transcript, project, start, following):
+            following.write_text(str(os.path.getsize(transcript)))
+            self.read.append(Path(transcript).name)
+            (self.root / ".maintenance-off").touch()
+            return 0
+        with mock.patch.object(runner, "extract", read):
+            runner.run_signals(self.root)
+        self.assertEqual(self.read, ["one.jsonl"])
+        self.assertTrue((self.queue / "two.jsonl.mark").exists())
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)
