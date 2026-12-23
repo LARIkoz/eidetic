@@ -40,6 +40,8 @@ BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
 BACKOFF = (300, 900, 3600, 21600)
 LONGEST_STEP = 900
+ACCESS_LIMIT = 5
+NO_ACCESS = 77                # EX_NOPERM: only a person can change it, so wait longest
 INTERVAL = 300
 INDEX_MAX_AGE = 6 * 3600     # catch edits made without any hook
 DRIFT_INTERVAL = 6 * 3600    # drift_check.py keeps its own 24 h throttle
@@ -238,7 +240,18 @@ def vault_signature():
     return digest.hexdigest()
 
 
+def vault_reachable(target):
+    """Whether this process may write the vault. macOS can refuse a folder, or
+    block the opening process behind a permission window, depending on which
+    application started it; the short limit takes both off the screen."""
+    probe = ("import os, sys; os.makedirs(sys.argv[1], exist_ok=True); os.listdir(sys.argv[1]);"
+             "open(os.path.join(sys.argv[1], '.export.lock'), 'a').close()")
+    return run_command([sys.executable, "-c", probe, target], ACCESS_LIMIT)[0] == 0
+
+
 def run_vault(target):
+    if not vault_reachable(target):
+        return NO_ACCESS, "no access to the vault folder"
     return run_command([sys.executable, str(BIN / "export_vault.py"), target, "--delta",
                         "--no-polish", "--no-synthesize"], LONGEST_STEP)
 
@@ -261,6 +274,8 @@ def attempt(root, state, name, action, on_success=None):
         record.update(failures=0, next_try=0, error="", covers=started, last_ok=time.time())
         record.update(on_success or {})
     else:
+        if code == NO_ACCESS:
+            wait = BACKOFF[-1]
         record.update(error="exit {}: {}".format(code, line), next_try=time.time() + wait)
     save_state(root, state)
     return code == 0

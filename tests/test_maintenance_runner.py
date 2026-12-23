@@ -511,6 +511,26 @@ class HookTest(Base):
         self.assertEqual(self.state()["vault"]["failures"], 0, self.state())
         self.assertTrue((vault / "HOME.md").exists())
 
+    def test_vault_without_access_waits_long_and_does_not_hold_the_index(self):
+        vault = self.home / "vault"
+        settings = {"EIDETIC_VAULT_DIR": str(vault), "EIDETIC_MAX_PRESSURE_LEVEL": "4",
+                    "EIDETIC_MIN_FREE_PCT": "0", "EIDETIC_MAX_LOAD_PER_CORE": "0"}
+        hang = [sys.executable, "-c", "import time; time.sleep(60)"]
+        real = runner.run_command
+
+        def command(argv, limit, environment=None):
+            return real(hang if argv[1] == "-c" else argv, limit, environment)
+        started = time.time()
+        with mock.patch.dict(os.environ, settings), mock.patch.object(runner, "ACCESS_LIMIT", 1), \
+                mock.patch.object(runner, "run_command", command):
+            runner.run_all(self.root)
+        self.assertLess(time.time() - started, 45)
+        record = self.state()["vault"]
+        self.assertIn("no access", record["error"])
+        self.assertGreater(record["next_try"] - time.time(), 21000)
+        self.assertFalse((vault / "HOME.md").exists())
+        self.assertEqual(self.state()["index"]["failures"], 0)
+
     def test_export_reports_a_held_lock(self):
         vault = self.home / "vault"
         vault.mkdir()
