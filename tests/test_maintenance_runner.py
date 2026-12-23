@@ -574,6 +574,8 @@ class SignalsTest(Base):
         self.talk("t", 0, 5)
         self.assertEqual(self.now("t", self.claude("echo EMPTY\n")).returncode, 0)
         self.assertEqual(self.now("t", self.claude("exit 1\n")).returncode, 75)
+        for reply in ("echo 'Sure, what shall we do next?'\n", "exit 0\n"):   # neither signals nor EMPTY
+            self.assertEqual(self.now("t", self.claude(reply)).returncode, 75)
 
     def test_local_only_never_starts_claude(self):
         self.talk("t", 0, 5)
@@ -626,6 +628,28 @@ class SignalsTest(Base):
             runner.run_signals(self.root)
         self.assertEqual(self.read, ["one.jsonl"])
         self.assertTrue((self.queue / "two.jsonl.mark").exists())
+
+    def test_off_switch_inside_a_conversation(self):
+        """No further extraction and no M3 after it; the rest stays, and nothing counts as a failure."""
+        mined = []
+        for part, left in ((1, "one.jsonl.m3"), (2, "one.jsonl.mark")):
+            self.answer("one", age=9000)
+            (self.home / "one.jsonl").write_text("x" * 4000)
+
+            def read(transcript, project, start, following):
+                self.read.append(start)
+                following.write_text(str(start + (os.path.getsize(transcript) - start) // part))
+                (self.root / ".maintenance-off").touch()
+                return 0
+            with mock.patch.object(runner, "extract", read), \
+                    mock.patch.object(runner, "mine_conversation", lambda *a: mined.append(a) or 0):
+                runner.run_signals(self.root)
+            self.assertEqual((self.read, mined), ([0], []))
+            self.assertEqual(sorted(p.name for p in self.queue.iterdir()), [left, "one.jsonl.seen"])
+            self.assertNotIn("failed", (self.queue / left).read_text())
+            for path in [*self.queue.iterdir(), self.root / ".maintenance-off"]:
+                path.unlink()
+            self.read.clear()
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)

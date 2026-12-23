@@ -491,6 +491,10 @@ def read_offset(path):
         return None
 
 
+def switched_off(root):
+    return (root / ".signals-off").exists() or (root / ".maintenance-off").exists()
+
+
 def read_conversation(transcript, project, base, end):
     """(exit code, everything read). An extraction sees a few turns, so a busy
     hour needs several; the offset is kept after each one."""
@@ -505,7 +509,7 @@ def read_conversation(transcript, project, base, end):
     for _ in range(SIGNAL_WINDOWS):
         if start >= size:
             return 0, True
-        if time.time() >= end:
+        if time.time() >= end or switched_off(base.parent.parent):
             break
         following.write_text("")
         code = extract(transcript, project, start, following)
@@ -533,8 +537,7 @@ def run_conversations(root, marks):
     """One request at a time for the whole machine; a silent model ends the round."""
     end, done, failed = time.time() + SIGNAL_SECONDS, 0, 0
     for mark in marks:
-        if (time.time() >= end or (root / ".signals-off").exists()
-                or (root / ".maintenance-off").exists()):
+        if time.time() >= end or switched_off(root):
             break
         if not mark.exists():
             continue   # an .m3 that went along with its .mark in this round
@@ -560,6 +563,8 @@ def run_conversations(root, marks):
             # M3 is owed from here on, also if this process dies.
             mark = mark.with_suffix(".m3")
             os.replace(work, mark)
+            if switched_off(root):
+                break
             work = take(mark)
         code = mine_conversation(root, transcript)
         if code:
@@ -597,7 +602,7 @@ def put_back(work, code=0):
 
 def run_signals(root):
     queue = root / "signals-queue"
-    if not queue.is_dir() or (root / ".signals-off").exists() or (root / ".maintenance-off").exists():
+    if not queue.is_dir() or switched_off(root):
         return
     for work in queue.glob("*.work"):   # left by a run that was killed
         put_back(work)
