@@ -472,8 +472,8 @@ if [ -z "${EIDETIC_SIGNAL_SKIP_CLAUDE:-}" ] && [ "$SIGNAL_LOCAL_ONLY" != "1" ] \
     RESULT=$(filter_signal_lines "$CLAUDE_RESULT")
     if ! is_empty_result "$RESULT"; then
         SIGNAL_ROUTE="claude"
-    elif [ -n "$CLAUDE_RESULT" ] && is_empty_result "$CLAUDE_RESULT"; then
-        CLAUDE_ANSWERED=1   # the word EMPTY; a chat reply is no answer
+    elif [ "$(printf '%s' "$CLAUDE_RESULT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')" = "EMPTY" ]; then
+        CLAUDE_ANSWERED=1   # the word itself; a chat reply or blank output is no answer
     fi
 fi
 # A successful local or agy answer of EMPTY means "nothing notable": no second model is asked.

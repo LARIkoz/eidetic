@@ -574,7 +574,7 @@ class SignalsTest(Base):
         self.talk("t", 0, 5)
         self.assertEqual(self.now("t", self.claude("echo EMPTY\n")).returncode, 0)
         self.assertEqual(self.now("t", self.claude("exit 1\n")).returncode, 75)
-        for reply in ("echo 'Sure, what shall we do next?'\n", "exit 0\n"):   # neither signals nor EMPTY
+        for reply in ("echo 'Sure, what shall we do next?'\n", "exit 0\n", "echo '  '\n"):   # neither signals nor EMPTY
             self.assertEqual(self.now("t", self.claude(reply)).returncode, 75)
 
     def test_local_only_never_starts_claude(self):
@@ -650,6 +650,15 @@ class SignalsTest(Base):
             for path in [*self.queue.iterdir(), self.root / ".maintenance-off"]:
                 path.unlink()
             self.read.clear()
+
+    def test_off_switch_seen_by_the_hook_is_no_failure(self):
+        for switch in (".signals-off", ".maintenance-off"):
+            self.answer("one", age=9000)
+            (self.home / "one.jsonl").write_text("x" * 4000)
+            with mock.patch.object(runner, "extract", lambda *a: (self.root / switch).touch() or 0):
+                runner.run_signals(self.root)
+            self.assertNotIn("failed", (self.queue / "one.jsonl.mark").read_text())
+            (self.root / switch).unlink()
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)

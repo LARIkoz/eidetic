@@ -516,6 +516,8 @@ def read_conversation(transcript, project, base, end):
         if code:
             return code, False
         reached = read_offset(following)
+        if reached is None and switched_off(base.parent.parent):
+            break   # the hook saw the switch and read nothing: no failure
         if reached is None and size >= SIGNAL_SHORTEST:
             return UNREADABLE, False
         if reached is None or reached <= start:
