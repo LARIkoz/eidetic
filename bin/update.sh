@@ -207,6 +207,8 @@ PYEOF
     echo "Hook routing updated"
 fi
 
+EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$MEMORY_SYSTEM/bin/maintenance.sh" install-agent || true
+
 if [ -d "$TMP_DIR/eidetic/skill" ]; then
     mkdir -p "$HOME/.claude/skills/memory-recall"
     atomic_install "$TMP_DIR/eidetic/skill/SKILL.md" "$HOME/.claude/skills/memory-recall/SKILL.md" 644

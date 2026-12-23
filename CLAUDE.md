@@ -60,7 +60,7 @@ section and commit with your own identity.
 3. **Compound before create.** Before writing a new memory, search FTS5 for existing memory on same topic. Update existing → don't duplicate.
 4. **Agent-extracted = 0.5x weight.** Memories you create are discounted vs. user-created ones. This prevents hallucination reinforcement loops.
 5. **Atomic writes.** Always use tempfile + os.replace(). Never write directly to a file that other hooks might read.
-6. **Lock before write.** Hooks must use the current runtime lock protocol before file/DB writes. SessionStart and Stop currently share the `fcntl` lock file `~/.claude/memory-system/.memory.lockfile` via `bin/lock_runner.py`. The approved v5.0.1 lifecycle JSONL stream is the narrow exception: it uses one bounded `O_APPEND` write per metadata-only file/Bash/failure event line to avoid shared-lock event loss, with the fallback documented in the canonical plan. Update the hook docs if this changes.
+6. **Hooks do not work, the runner does.** SessionStart and Stop only touch `.maintenance-wanted`; `bin/maintenance_runner.py` does indexing, drift and vault export once per machine under `.maintenance.lock`. SessionStart takes no shared lock: it reads the last committed index and replaces `memory-context.md` atomically, so a session never starts without context. Signal compounding still writes under `~/.claude/memory-system/.memory.lockfile` via `bin/lock_runner.py`. The approved v5.0.1 lifecycle JSONL stream is the narrow exception: one bounded `O_APPEND` write per metadata-only event line, with the fallback documented in the canonical plan. Update the hook docs if this changes.
 7. **Weak recall is not memory.** Programmatic consumers must use `--json-object` or MCP `memory_search` and honor `no_confident_results=true`.
 8. **Lifecycle matters.** `card_kind`, `status`, `supersedes`, and `superseded_by` affect recall. Current cards should outrank resolved/superseded/archived cards.
 
@@ -71,6 +71,7 @@ section and commit with your own identity.
 ~/.claude/memory-system/bin/search.sh "query" --json-object # Agent-safe structured search
 ~/.claude/memory-system/bin/search.sh --detail mem_...      # Fetch full content for a search result
 ~/.claude/memory-system/bin/index.sh --incremental          # Reindex
+~/.claude/memory-system/bin/maintenance.sh status           # Index age, waiting work (also: off, on)
 ~/.claude/memory-system/bin/health.sh                       # Health check
 ~/.claude/memory-system/bin/lint.sh                         # Find issues
 ~/.claude/memory-system/bin/cleanup.sh --report             # Stale candidates

@@ -46,7 +46,7 @@ def ensure_maintenance_hook(settings, memory_system=""):
     if memory_system and os.path.abspath(os.path.expanduser(memory_system)) != default:
         prefix = "EIDETIC_MEMORY_SYSTEM={} ".format(shlex.quote(memory_system))
     command = prefix + '/bin/bash "$HOME/.claude/hooks/semantic-maintenance.sh"'
-    replacement = {"type": "command", "command": command, "timeout": 90, "async": True}
+    replacement = {"type": "command", "command": command, "timeout": 30, "async": True}
     stop = settings.setdefault("hooks", {}).setdefault("Stop", [])
     registered = False
     for entry in stop:

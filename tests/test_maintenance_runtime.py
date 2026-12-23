@@ -308,18 +308,19 @@ sys.exit(75)
         self.assertGreater(state["gpu_deadline"], rows[1]["start"])
         self.assertEqual(state["deferred_offset"], (root / ".resource-budget-deferred.jsonl").stat().st_size)
 
-    def test_background_launcher_does_not_enable_disabled_features(self):
+    def test_runner_does_not_enable_disabled_features(self):
         runtime = self.root / "runtime"
         (runtime / "bin").mkdir(parents=True)
-        (runtime / "bin/lock_runner.py").write_bytes((REPO / "bin/lock_runner.py").read_bytes())
+        for name in ("maintenance.sh", "maintenance_runner.py", "assemble_context.py", "constants.py"):
+            (runtime / "bin" / name).write_bytes((REPO / "bin" / name).read_bytes())
         output = self.root / "flags"
-        (runtime / "bin/index.sh").write_text('#!/bin/bash\nprintf "%s|%s" "$EIDETIC_CONFIDENCE_EVENTS" "$EIDETIC_M2_SYNTHESIS" > "$FLAGS_OUT"\n')
-        env = dict(os.environ, EIDETIC_MEMORY_SYSTEM=str(runtime), FLAGS_OUT=str(output),
+        (runtime / "bin/index.sh").write_text('#!/bin/bash\nprintf "%s|%s|%s" "$1" "$EIDETIC_CONFIDENCE_EVENTS" "$EIDETIC_M2_SYNTHESIS" > "$FLAGS_OUT"\n')
+        env = dict(os.environ, HOME=str(self.root), EIDETIC_MEMORY_SYSTEM=str(runtime), FLAGS_OUT=str(output),
                    EIDETIC_CONFIDENCE_EVENTS="off", EIDETIC_M2_SYNTHESIS="off")
-        p = subprocess.run(["/bin/bash", str(REPO / "hooks/semantic-maintenance.sh")],
-                           env=env, capture_output=True, text=True, timeout=5)
+        p = subprocess.run(["/bin/bash", str(runtime / "bin/maintenance.sh"), "run"],
+                           env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(output.read_text(), "off|off")
+        self.assertEqual(output.read_text(), "--lexical-only|off|off")
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS system Python clock regression")
     def test_system_python_shares_existing_modern_clock_and_debt(self):

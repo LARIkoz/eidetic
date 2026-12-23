@@ -1,20 +1,20 @@
 #!/bin/bash
-# One bounded background maintenance request; never inherit Darwin background I/O.
+# Stop hook: leave a mark, do no work. bin/maintenance_runner.py turns any
+# number of marks into one run for the whole machine.
 set -euo pipefail
 MEMORY_SYSTEM="${EIDETIC_MEMORY_SYSTEM:-$HOME/.claude/memory-system}"
-export PATH="${PATH:-/usr/bin:/bin}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$HOME/.local/bin"
-PYTHON_BIN="$(command -v python3)"
-[ ! -x "$HOME/.venvs/eidetic-mlx/bin/python3" ] || PYTHON_BIN="$HOME/.venvs/eidetic-mlx/bin/python3"
-# Activation comes from the user's settings/env; installing a hook must not
-# turn on card mutation features that were deliberately disabled.
-export EIDETIC_INDEX_LOCK_TIMEOUT=5
-if [ "${1:-}" != "--locked" ]; then
-    exec "$PYTHON_BIN" "$MEMORY_SYSTEM/bin/lock_runner.py" \
-        "$MEMORY_SYSTEM/.m2-background.lock" /bin/bash "$0" --locked
+[ -d "$MEMORY_SYSTEM" ] || exit 0
+/usr/bin/touch "$MEMORY_SYSTEM/.maintenance-wanted"
+[ ! -e "$MEMORY_SYSTEM/.maintenance-off" ] || exit 0
+[ -f "$MEMORY_SYSTEM/bin/maintenance.sh" ] || exit 0
+
+# No scheduler has started the runner for 15 minutes (no LaunchAgent, or it is
+# not loaded): start it from here, detached. Touching the heartbeat first keeps
+# simultaneous hooks from starting many; the runner's own lock settles the rest.
+BEAT="$MEMORY_SYSTEM/.maintenance-heartbeat"
+if [ ! -e "$BEAT" ] || [ -n "$(/usr/bin/find "$BEAT" -mmin +15 2>/dev/null)" ]; then
+    /usr/bin/touch "$BEAT"
+    EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" /usr/bin/nohup /bin/bash \
+        "$MEMORY_SYSTEM/bin/maintenance.sh" run </dev/null >/dev/null 2>&1 &
 fi
-/bin/bash "$MEMORY_SYSTEM/bin/index.sh" --incremental
-if [ -f "$MEMORY_SYSTEM/db/vectors.db" ]; then
-    exec "$PYTHON_BIN" "$MEMORY_SYSTEM/bin/vector_maintenance.py" \
-        "$MEMORY_SYSTEM/bin/embed.py" "$MEMORY_SYSTEM/db/index.db" \
-        "$MEMORY_SYSTEM/db/vectors.db" "$MEMORY_SYSTEM/embed-last.log"
-fi
+exit 0

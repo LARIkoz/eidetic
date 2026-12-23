@@ -451,8 +451,10 @@ def fetch_project(conn, cwd, budget_chars, drift_map=None):
 
     # One entry per card (its lead chunk): listing a card once per section let a
     # single long card fill the whole block (2026-11-19: 5 sections of one card).
+    # Outside the f-string: Python before 3.12 allows no backslash inside one.
+    lead_chunks = _lead_chunk_sql("c.project LIKE ? ESCAPE '\\' AND c.type != 'feedback'")
     rows = conn.execute(f"""
-        WITH pick AS ({_lead_chunk_sql("c.project LIKE ? ESCAPE '\\' AND c.type != 'feedback'")})
+        WITH pick AS ({lead_chunks})
         SELECT c.path, c.name, c.description, c.section_heading, c.content,
                c.evidence, c.source, c.last_verified, c.type, c.card_kind,
                c.status, c.superseded_by, c.confidence,
@@ -706,6 +708,10 @@ def main():
     if recent_text:
         output.append("## Recent Cross-Project\n\n")
         output.append(recent_text)
+
+    session_hint = os.environ.get("EIDETIC_SESSION_HINT", "").strip()
+    if session_hint:
+        output.append(f"\n## Session Awareness\n\n{session_hint}\n")
 
     import tempfile
     os.makedirs(os.path.dirname(rules_file), exist_ok=True)

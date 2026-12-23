@@ -13,9 +13,13 @@ else
     echo "  WARNING: No settings.json backup. Remove hook entries manually."
 fi
 
+# Stop the maintenance runner before its hooks go
+bash ~/.claude/memory-system/bin/maintenance.sh remove-agent 2>/dev/null || true
+
 # Remove memory-system hooks only (not other hooks' backups)
 rm -f ~/.claude/hooks/smart-memory-inject.sh
 rm -f ~/.claude/hooks/session-signals.sh
+rm -f ~/.claude/hooks/semantic-maintenance.sh
 
 # Remove auto-generated context
 rm -f ~/.claude/rules/memory-context.md

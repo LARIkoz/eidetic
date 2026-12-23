@@ -1204,7 +1204,7 @@ def export(target, project_filter=None, delta=False,
     if export_lock is None:
         print("export-vault: another export holds the lock; skipping.",
               file=sys.stderr)
-        return
+        return False
 
     sentinel = os.path.join(target, ".eidetic")
     existing_manifest = load_manifest(target)
@@ -1553,11 +1553,13 @@ def main():
     allow_existing = args.force
     polish_count = min(max(args.polish_count, 0), 500)
     try:
-        export(args.target_dir, project_filter=args.project, delta=args.delta,
+        done = export(args.target_dir, project_filter=args.project, delta=args.delta,
                skip_gate=skip_gate, allow_existing=allow_existing,
                polish=not args.no_polish, polish_count=polish_count,
                polish_model=args.polish_model,
                synthesize=args.synthesize and not args.no_synthesize)
+        if done is False:
+            sys.exit(75)  # EX_TEMPFAIL: a skipped export must not count as done
     except KeyboardInterrupt:
         print("Aborted.", file=sys.stderr)
         sys.exit(1)

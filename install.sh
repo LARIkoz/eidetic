@@ -324,6 +324,10 @@ os.replace(tmp, settings_path)
 PYEOF
 fi
 
+# One maintenance runner for the machine. Only a hint if it cannot be loaded: the
+# Stop hook starts the runner itself when no scheduler has done so lately.
+EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$MEMORY_SYSTEM/bin/maintenance.sh" install-agent || true
+
 # Write install metadata (for auto-updates)
 echo "6. Writing install metadata..."
 GIT_SHA=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || echo "unknown")
@@ -385,6 +389,7 @@ echo "  - Every session end: signals extracted and compounded"
 echo "  - Search: $COMMAND_MEMORY_SYSTEM/bin/search.sh \"your query\""
 echo "  - Recall skill: /memory-recall in Claude Code"
 echo "  - Health: $COMMAND_MEMORY_SYSTEM/bin/health.sh"
+echo "  - Maintenance: $COMMAND_MEMORY_SYSTEM/bin/maintenance.sh status|off|on"
 echo "  - Update: $COMMAND_MEMORY_SYSTEM/bin/update.sh"
 echo "  - Rollback: bash $COMMAND_MEMORY_SYSTEM/bin/rollback.sh"
 echo ""

@@ -374,9 +374,18 @@ else
 hookchk() { if grep -q "$1" "$SETTINGS" 2>/dev/null; then ok "$2 hook installed"; else warn "$2 hook NOT installed" "re-run install.sh"; fi; }
 hookchk "smart-memory-inject" "session-start inject"
 hookchk "session-signals"     "memory-capture (signals)"
-# the export-vault hook is what actually BUILDS the wiki on every session stop —
-# its absence is a prime suspect for "no wiki".
-if grep -q "export-vault" "$SETTINGS" 2>/dev/null; then ok "export-vault (wiki build) hook installed"; else warn "export-vault hook NOT installed — wiki is never auto-built" "add a Stop hook running bin/export-vault.sh, or run it manually"; fi
+hookchk "semantic-maintenance" "maintenance request"
+MAINT_LINE=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.sh" status 2>/dev/null || true)
+if [ -n "$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.sh" warn 2>/dev/null || true)" ]; then
+    warn "$MAINT_LINE" "bash $MEMORY_SYSTEM/bin/maintenance.sh run"
+else
+    ok "${MAINT_LINE:-maintenance status unavailable}"
+fi
+# What BUILDS the wiki: the maintenance runner (EIDETIC_VAULT_DIR in local.env)
+# or an older export-vault Stop hook. Neither = a prime suspect for "no wiki".
+if grep -q "^EIDETIC_VAULT_DIR=" "$MEMORY_SYSTEM/local.env" 2>/dev/null; then ok "vault export: by the maintenance runner"
+elif grep -q "export-vault" "$SETTINGS" 2>/dev/null; then warn "export-vault runs as a Stop hook, after every answer" "set EIDETIC_VAULT_DIR in $MEMORY_SYSTEM/local.env and remove the hook"
+else warn "vault export NOT configured — wiki is never auto-built" "set EIDETIC_VAULT_DIR in $MEMORY_SYSTEM/local.env, or run export-vault.sh by hand"; fi
 if crontab -l 2>/dev/null | grep -q "export-vault"; then ok "export-vault cron present"; else note "no export-vault cron (optional nightly rebuild)"; fi
 fi
 
@@ -388,7 +397,8 @@ else
 EXPORT_SH="$MEMORY_SYSTEM/bin/export-vault.sh"
 [ -x "$EXPORT_SH" ] && ok "export-vault.sh present + executable" || bad "export-vault.sh missing/not executable" "re-run install.sh"
 # figure out WHERE the vault should be: the hook/cron target, else the default.
-VAULT=$(grep -oE "export-vault.sh +[^ ]+/[^ ]*eidetic-vault" "$SETTINGS" 2>/dev/null | grep -oE "/[^ ]*eidetic-vault" | head -1)
+VAULT=$(sed -n 's/^EIDETIC_VAULT_DIR="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$MEMORY_SYSTEM/local.env" 2>/dev/null | head -1)
+[ -n "$VAULT" ] || VAULT=$(grep -oE "export-vault.sh +[^ ]+/[^ ]*eidetic-vault" "$SETTINGS" 2>/dev/null | grep -oE "/[^ ]*eidetic-vault" | head -1)
 [ -z "$VAULT" ] && VAULT=$(crontab -l 2>/dev/null | grep -oE "/[^ ]*eidetic-vault" | head -1)
 [ -z "$VAULT" ] && VAULT="$HOME/Documents/eidetic-vault"
 if [ -d "$VAULT" ]; then

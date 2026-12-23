@@ -43,17 +43,14 @@ the measured remainder rather than charging a failed worker twice.
 All source memories remain authoritative. No model, confidence threshold,
 vector geometry, corpus, source file or existing memory store is replaced.
 
-The optional background hook is `hooks/semantic-maintenance.sh`. It keeps the
-existing single-flight lock, bounds index-lock admission to five seconds, and
-does not use Darwin `taskpolicy -b` (which can starve model file reads). The
-local Stop-hook command invokes this script instead of an inline background-I/O
-shell. Install and update register one asynchronous hook, migrating the old inline
-launcher and preserving unrelated hooks. M1/M2 activation remains opt-in through
-the user's settings. The same worker makes bounded vector catch-up attempts.
-SessionStart uses `index.sh --lexical-only` to commit and queue without waiting
-for semantic maintenance, then bounds its vector refresh separately.
-Timeouts preserve the prior vector error and report incomplete progress; only
-a successful vector refresh clears the failure marker.
+Background work no longer runs inside hooks. `hooks/semantic-maintenance.sh` and
+SessionStart only touch `.maintenance-wanted`; `bin/maintenance_runner.py` does the
+work once per machine. See its module docstring for files, settings and limits.
+M1/M2 activation remains opt-in through the user's settings, which the runner reads.
+Neither uses Darwin `taskpolicy -b` (which can starve model file reads). Install and
+update keep one asynchronous Stop hook and preserve unrelated hooks. Timeouts of a
+requested vector refresh preserve the prior vector error and report incomplete
+progress; only a successful refresh clears the failure marker.
 
 ## Cancellation and review follow-up
 

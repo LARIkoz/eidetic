@@ -4,6 +4,20 @@ All notable changes to Eidetic are documented here.
 
 ## vNEXT (unreleased — version assigned at the release gate)
 
+**One maintenance runner per machine.** Hooks used to index, embed, extract and export after every answer of every
+session, which overloads a machine with many sessions.
+
+- *Hooks only leave a mark.* `bin/maintenance_runner.py` (LaunchAgent every 5 minutes on macOS; started by the hook
+  where there is none) turns any number of marks into one run. Failed steps wait 5, 15, 60 minutes, then 6 hours.
+- *Session start never waits.* No shared lock, no indexing, no vectors: context comes from the last good index.
+- *Vault export* moves from a Stop hook to `EIDETIC_VAULT_DIR` in `local.env`: at most hourly, only after a change.
+  `export_vault.py` exits 75 when another export holds the lock.
+- *Optional work waits* for memory and load limits (`EIDETIC_MAX_PRESSURE_LEVEL`, `EIDETIC_MIN_FREE_PCT`,
+  `EIDETIC_MAX_LOAD_PER_CORE`).
+- *`maintenance.sh off|on|status`*; the file `.signals-off` stops only signal extraction and M3.
+- *Not in this step:* vectors and semantic maintenance no longer run on their own until they move into the runner.
+  `index.sh --incremental` and `vector_maintenance.py` still do them on request.
+
 **Store-hygiene fixes from a live-store audit (2026-11-19).**
 
 - *Compounding stays in its project and off its own output.* `compound.py` matched signals against a card's

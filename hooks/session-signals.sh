@@ -11,6 +11,9 @@
 set -euo pipefail
 
 MEMORY_SYSTEM="${EIDETIC_MEMORY_SYSTEM:-$HOME/.claude/memory-system}"
+# Off switches: while either file exists, no signal extraction and no M3 mining.
+[ ! -e "$MEMORY_SYSTEM/.signals-off" ] || exit 0
+[ ! -e "$MEMORY_SYSTEM/.maintenance-off" ] || exit 0
 COMPOUND="$MEMORY_SYSTEM/bin/compound.py"
 INDEX="$MEMORY_SYSTEM/bin/index.sh"
 # Pin an EXACT model id (not the 'sonnet' alias): a user's ANTHROPIC_DEFAULT_SONNET_MODEL
@@ -499,7 +502,7 @@ spool_signals() {
 if [ -f "$LOCK_RUNNER" ]; then
     LOCK_RC=0
     printf '%s\n' "$RESULT" | python3 "$LOCK_RUNNER" --busy-exit 75 "$MEMORY_SYSTEM/.memory.lockfile" bash -c '
-        "$1" --incremental >/dev/null 2>&1 || true
+        "$1" --lexical-only >/dev/null 2>&1 || true
         spool_dir="$4"
         spooled=""
         if [ -d "$spool_dir" ]; then
@@ -532,7 +535,7 @@ else
     fi
 
     # Reindex FIRST so compound.py searches fresh FTS5 (H3: stale index = duplicates)
-    "$INDEX" --incremental >/dev/null 2>&1 || true
+    "$INDEX" --lexical-only >/dev/null 2>&1 || true
 
     # Pass to compounding logic (now searches up-to-date index)
     printf '%s\n' "$RESULT" | python3 "$COMPOUND" "$(pwd)" 2>/dev/null || exit 0

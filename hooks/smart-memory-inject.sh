@@ -23,48 +23,21 @@ if [ -f "$MEMORY_SYSTEM/local.env" ]; then
     done < <(grep -E '^EIDETIC_[A-Z0-9_]+=' "$MEMORY_SYSTEM/local.env" 2>/dev/null || true)
 fi
 
-# Capture Claude Code's session_id from the hook stdin payload BEFORE the lock
-# re-exec (an exported var survives `exec env ...` and the lock_runner subprocess),
-# so value-telemetry can join this SessionStart inject_log row to the SessionEnd
-# session_value row. First invocation only; the non-tty guard prevents blocking on
-# manual runs; fully fail-open.
-if [ "${EIDETIC_LOCK_HELD:-}" != "1" ] && [ ! -t 0 ]; then
+# Claude Code's session_id from the hook payload lets value-telemetry join this
+# SessionStart inject_log row to the SessionEnd session_value row. The non-tty
+# guard prevents blocking on manual runs; fully fail-open.
+if [ ! -t 0 ]; then
     _EIDETIC_HOOK_INPUT="$(cat 2>/dev/null || true)"
     export EIDETIC_SESSION_ID="$(printf '%s' "$_EIDETIC_HOOK_INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
 fi
 
-if [ "${EIDETIC_LOCK_HELD:-}" != "1" ] && [ -f "$MEMORY_SYSTEM/bin/lock_runner.py" ]; then
-    exec env EIDETIC_LOCK_HELD=1 python3 "$MEMORY_SYSTEM/bin/lock_runner.py" "$MEMORY_SYSTEM/.memory.lockfile" "$0" "$@"
-fi
-
-acquire_memory_lock() {
-    if [ "${EIDETIC_LOCK_HELD:-}" = "1" ]; then
-        return 0
-    fi
-    local lockdir="$MEMORY_SYSTEM/.memory.lock"
-    mkdir -p "$MEMORY_SYSTEM"
-    if mkdir "$lockdir" 2>/dev/null; then
-        printf '%s\n' "$$" > "$lockdir/pid"
-        trap 'rm -rf "$MEMORY_SYSTEM/.memory.lock"' EXIT
-        return 0
-    fi
-
-    local old_pid=""
-    old_pid=$(cat "$lockdir/pid" 2>/dev/null || true)
-    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-        echo "Memory system busy (PID $old_pid alive), skipping"
-        return 1
-    fi
-    echo "Memory system lock is stale or malformed; remove $lockdir manually after verifying no hook is running"
-    return 1
-}
-
-acquire_memory_lock || exit 0
+# No shared lock here. This hook only reads the last committed index (SQLite WAL
+# readers never wait for a writer) and replaces the rules file atomically, so a
+# session gets its context while maintenance is running.
 
 DB="$MEMORY_SYSTEM/db/index.db"
 RULES_FILE="$HOME/.claude/rules/memory-context.md"
 SEARCH="$MEMORY_SYSTEM/bin/search.sh"
-INDEX="$MEMORY_SYSTEM/bin/index.sh"
 
 find_project_memory_fallback() {
     local sanitized project_dir project_name candidate suffix
@@ -112,91 +85,31 @@ if [ ! -f "$DB" ] || [ ! -f "$SEARCH" ]; then
     exit 0
 fi
 
-# Incremental reindex (< 500ms)
-if ! EIDETIC_INDEX_LOCK_TIMEOUT="${EIDETIC_INDEX_LOCK_TIMEOUT:-5}" "$INDEX" --lexical-only >"$MEMORY_SYSTEM/index-last.log" 2>&1; then
-    echo "⚠️  Eidetic text refresh deferred or failed; using the previous index. Retry on the next hook/index request. Log: $MEMORY_SYSTEM/index-last.log"
+# Text index, drift check and vectors belong to bin/maintenance_runner.py. Ask
+# for a run (the Stop hook does the same) and go on with the last good index.
+if [ -f "$HOME/.claude/hooks/semantic-maintenance.sh" ]; then
+    EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" /bin/bash "$HOME/.claude/hooks/semantic-maintenance.sh" </dev/null >/dev/null 2>&1 || true
 fi
 
-# Drift detection (24h throttle, crash-guarded — B6: must not kill injection)
-python3 "$MEMORY_SYSTEM/bin/drift_check.py" "$DB" 2>/dev/null || true
-
-# Code indexing for CWD project (if tree-sitter available)
-if python3 -c "import tree_sitter" 2>/dev/null; then
-    python3 - "$MEMORY_SYSTEM/bin/code_index.py" "$DB" "$(pwd)" <<'PY' 2>/dev/null || true
-import subprocess, sys
-script, db_path, project_dir = sys.argv[1:4]
-try:
-    subprocess.run([sys.executable, script, db_path, project_dir],
-                   timeout=10, capture_output=True)
-except subprocess.TimeoutExpired:
-    pass
-PY
-fi
-
-# Incremental vector embeddings (if fastembed available).
-# LOUD self-heal (W5): the 2026-06 vector outage stayed invisible for 16 days
-# because this step's error went to /dev/null. Now an embed crash lands in
-# embed-last.log AND surfaces a one-line warning to the session; a high vector
-# lag is also flagged. A healthy, low-lag run stays silent. Still crash-guarded
-# (|| true) so injection never dies, and the wrapper's own stderr is logged, not
-# discarded.
-VECTORS_DB="$MEMORY_SYSTEM/db/vectors.db"
-EMBED_LOG="$MEMORY_SYSTEM/embed-last.log"
-if [ -f "$VECTORS_DB" ]; then
-    python3 - "$MEMORY_SYSTEM/bin/embed.py" "$DB" "$VECTORS_DB" "$EMBED_LOG" <<'PY' 2>>"$EMBED_LOG" || true
-import os, sqlite3, subprocess, sys
-script, db_path, vectors_db, log_path = sys.argv[1:5]
-sys.path.insert(0, os.path.dirname(script))
-from vector_maintenance import refresh
-failed, reason = refresh(script, db_path, vectors_db, log_path)
-
-# Vector REAL coverage = ALIGNED chunks (the search guard would accept), via
-# coverage_audit — NOT the gross (chunks-vectors)/chunks lag, which counted dead
-# orphan-vectors as coverage and hid the 99.94% chunk_id-misalignment outage.
-bindir = os.path.dirname(script)
-align_pct, orphan, blind = None, 0, 0
-try:
-    caudit = os.path.join(bindir, "coverage_audit.py")
-    if os.path.exists(caudit):
-        out = subprocess.run([sys.executable, caudit, db_path, vectors_db, "--oneline"],
-                             timeout=15, capture_output=True, text=True)
-        if out.returncode == 0:
-            kv = dict(t.split("=", 1) for t in out.stdout.split() if "=" in t)
-            ap = kv.get("align_pct", "")
-            align_pct = int(ap) if ap.lstrip("-").isdigit() else None
-            orphan = int(kv.get("orphan", "0") or "0")
-            blind = int(kv.get("blind_files", "0") or "0")
-except Exception:
-    pass
-
-if failed:
-    print(f"⚠️  Eidetic vectors STALE — session embed failed ({reason}). "
-          f"Log: {log_path} · check: bash {bindir}/doctor.sh")
-elif align_pct is not None and align_pct < 80:
-    # vectors EXIST but are chunk_id-misaligned -> search is blind. The exact
-    # outage the old lag formula reported as "healthy". Loud.
-    print(f"⚠️  Eidetic vectors {align_pct}% ALIGNED — {orphan} dead orphan-vectors, "
-          f"{blind} blind files: search is BLIND despite vectors existing. "
-          f"Rebuild: bash {bindir}/index.sh --full")
-elif align_pct is not None and align_pct < 90:
-    print(f"⚠️  Eidetic vectors {align_pct}% aligned ({blind} blind files) — self-healing. "
-          f"If it persists across sessions: bash {bindir}/index.sh --full")
-PY
+# Code index for the CWD project (if tree-sitter is available), detached: it
+# needs this session's directory, but the session does not wait for it.
+if [ ! -e "$MEMORY_SYSTEM/.maintenance-off" ] && python3 -c "import tree_sitter" 2>/dev/null; then
+    ( python3 "$MEMORY_SYSTEM/bin/code_index.py" "$DB" "$(pwd)" </dev/null >/dev/null 2>&1 & )
 fi
 
 # Record session + get phase-adaptive hint
 SESSION_HINT=$(python3 "$MEMORY_SYSTEM/bin/session_counter.py" "$(pwd)" "record-and-hint" 2>/dev/null || echo "")
 
-# Assemble context via Python (crash-guarded — B6/H4: must not kill injection)
-python3 "$MEMORY_SYSTEM/bin/assemble_context.py" "$DB" "$RULES_FILE" "$(pwd)" || true
-
-# Append session hint to memory-context.md
-if [ -n "$SESSION_HINT" ] && [ -f "$RULES_FILE" ]; then
-    echo "" >> "$RULES_FILE"
-    echo "## Session Awareness" >> "$RULES_FILE"
-    echo "" >> "$RULES_FILE"
-    echo "$SESSION_HINT" >> "$RULES_FILE"
+# Assemble the context, hint included, in one atomic replacement (crash-guarded —
+# B6/H4: must not kill injection). On failure the last good file stays in place.
+RESULT="Memory context updated (with session hint)"
+if ! EIDETIC_SESSION_HINT="$SESSION_HINT" python3 "$MEMORY_SYSTEM/bin/assemble_context.py" "$DB" "$RULES_FILE" "$(pwd)"; then
+    RESULT="⚠️  Eidetic context not rebuilt; using the last good one"
 fi
+
+# LOUD when the index is old, vectors lag or a step keeps failing (W5: the
+# 2026-06 vector outage stayed invisible for 16 days); silent when healthy.
+bash "$MEMORY_SYSTEM/bin/maintenance.sh" warn 2>/dev/null || true
 
 # Check for updates (background, non-blocking)
 UPDATE_CHECK="$MEMORY_SYSTEM/bin/check-update.sh"
@@ -204,4 +117,4 @@ if [ -f "$UPDATE_CHECK" ]; then
     bash "$UPDATE_CHECK" 2>/dev/null &
 fi
 
-echo "Memory context updated (with session hint)"
+echo "$RESULT"
