@@ -64,6 +64,9 @@ STALE_WARNING = 2 * 3600
 MODEL_SECONDS = 240          # a model run stops taking new work after this
 SIGNAL_SECONDS = 600         # the same for one round of conversations
 SIGNAL_LIMIT = 700           # one conversation
+SIGNAL_WINDOWS = 4           # extractions of one conversation in one round
+SIGNAL_TAIL = 2000000        # bytes read of a conversation seen for the first time
+SEEN_DAYS = 30
 SIGNAL_WAIT = 1200           # an abandoned request can occupy a model server this long
 STATE, SIGNAL_STATE = ".maintenance-state.json", ".signals-state.json"
 LOCK, SIGNAL_LOCK = ".maintenance.lock", ".signals.lock"
@@ -447,9 +450,12 @@ def gateway_reason():
 
 def ripe_marks(queue, now):
     """Marks old enough, oldest first. The hook sets one per conversation and
-    leaves an existing one alone, so its mtime is the first unread answer."""
+    leaves an existing one alone, so its mtime is the first unread answer.
+
+    <name>.mark  has unread text          <name>.seen  offset read so far
+    <name>.m3    read, M3 still to come   *.work       in progress"""
     delay = number("EIDETIC_SIGNAL_DELAY", 3600)
-    found = [(mtime(path) or 0, path) for path in queue.glob("*.mark")]
+    found = [(mtime(path) or 0, path) for path in queue.iterdir() if path.suffix in (".mark", ".m3")]
     return [path for made, path in sorted(found) if not 0 <= now - made < delay]
 
 
@@ -461,12 +467,47 @@ def signal_environment():
             "EIDETIC_SIGNAL_LOCAL_TIMEOUT": os.environ.get("EIDETIC_SIGNAL_LOCAL_TIMEOUT", "300")}
 
 
-def read_conversation(transcript, project):
-    """0 = read, otherwise the exit code of the failure."""
+def extract(transcript, project, start, following):
+    """Exit code of one extraction, reading from `start`. The hook writes the
+    offset behind the last turn it used to `following`."""
     hook = Path("~/.claude/hooks/session-signals.sh").expanduser()
     return run_command(["/bin/bash", str(hook)], SIGNAL_LIMIT,
-                       dict(signal_environment(), EIDETIC_PROJECT_DIR=project),
+                       dict(signal_environment(), EIDETIC_PROJECT_DIR=project,
+                            EIDETIC_SIGNAL_FROM=str(start), EIDETIC_SIGNAL_NEXT=str(following)),
                        json.dumps({"transcript_path": transcript}))[0]
+
+
+def read_offset(path):
+    try:
+        return int(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def read_conversation(transcript, project, base, end):
+    """(exit code, everything read). An extraction sees a few turns, so a busy
+    hour needs several; the offset is kept after each one."""
+    seen, following = base.with_name(base.name + ".seen"), base.with_name(base.name + ".next")
+    size = os.path.getsize(transcript)
+    start = read_offset(seen)
+    if start is None or start > size:
+        start = max(0, size - SIGNAL_TAIL)
+    for _ in range(SIGNAL_WINDOWS):
+        if start >= size:
+            return 0, True
+        if time.time() >= end:
+            break
+        following.write_text("")
+        code = extract(transcript, project, start, following)
+        if code:
+            return code, False
+        reached = read_offset(following)
+        if reached is None or reached <= start:
+            return 0, True   # too short yet, or a line still being written: with the next answer
+        start = reached
+        following.write_text(str(start))
+        os.replace(following, seen)
+    return 0, start >= size
 
 
 def mine_conversation(root, transcript):
@@ -482,29 +523,42 @@ def run_conversations(root, marks):
     for mark in marks:
         if time.time() >= end or (root / ".signals-off").exists():
             break
-        # Out of the hook's sight: an answer given from now on sets a new mark.
-        work = mark.with_suffix(".work")
-        os.replace(mark, work)
+        work = take(mark)
         transcript, _, project = work.read_text(encoding="utf-8").strip().partition("\n")
         if not os.path.isfile(transcript):
             work.unlink()
             continue
-        code = read_conversation(transcript, project)
-        if code:
-            put_back(work)
-            return code, "extraction failed after {} conversations".format(done)
-        work.unlink()
-        done += 1
+        if mark.suffix == ".mark":
+            code, complete = read_conversation(transcript, project, mark.with_suffix(""), end)
+            if code or not complete:
+                put_back(work)
+                if code:
+                    return code, "extraction failed after {} conversations".format(done)
+                continue
+            # M3 is owed from here on, also if this process dies.
+            mark = mark.with_suffix(".m3")
+            os.replace(work, mark)
+            work = take(mark)
         code = mine_conversation(root, transcript)
         if code:
+            put_back(work)
             return code, "M3 failed after {} conversations".format(done)
+        work.unlink()
+        done += 1
     return 0, "{} conversations read".format(done)
+
+
+def take(mark):
+    """Out of the hook's sight: an answer given from now on sets a new mark."""
+    work = mark.with_name(mark.name + ".work")
+    os.replace(mark, work)
+    return work
 
 
 def put_back(work):
     """To the end of the queue: one unreadable conversation must not block the rest."""
     work.touch()
-    os.replace(work, work.with_suffix(".mark"))
+    os.replace(work, work.with_suffix(""))
 
 
 def run_signals(root):
@@ -515,6 +569,9 @@ def run_signals(root):
         put_back(work)
     state = load_state(root, SIGNAL_STATE)
     now = time.time()
+    for seen in queue.glob("*.seen"):   # offsets of conversations long over
+        if now - (mtime(seen) or now) > SEEN_DAYS * 86400:
+            seen.unlink()
     marks = ripe_marks(queue, now)
     if (marks and may_try(state.get("signals", {}), now)
             and calm(root, state, "signals", busy_reason() or gateway_reason(), SIGNAL_STATE)):

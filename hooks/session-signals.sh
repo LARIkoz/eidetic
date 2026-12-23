@@ -362,25 +362,13 @@ path = sys.argv[1]
 # small byte window is consumed entirely by ONE tool result and yields ~zero real
 # dialogue — starving the extractor into confabulating. 2 MB reliably spans past
 # tool noise to the actual conversation (empirically 1 turn @24KB -> 73 turns
-# @2MB on a tool-heavy session); the prompt stays bounded by the last-20 [:1500] cap.
+# @2MB on a tool-heavy session); the prompt stays bounded by the 20 [:1500] cap.
+# With EIDETIC_SIGNAL_FROM: the FIRST 20 turns behind that offset instead; where
+# they end goes to EIDETIC_SIGNAL_NEXT, so that nothing between two runs is lost.
 max_bytes = 2000000
-try:
-    with open(path, 'rb') as f:
-        f.seek(0, os.SEEK_END)
-        size = f.tell()
-        start = max(0, size - max_bytes)
-        boundary_aligned = True
-        if start:
-            f.seek(start - 1)
-            boundary_aligned = f.read(1) == b'\n'
-        f.seek(start)
-        data = f.read(max_bytes)
-except OSError:
-    sys.exit(0)
-
-if start and not boundary_aligned:
-    newline = data.find(b'\n')
-    data = data[newline + 1:] if newline >= 0 else b''
+max_turns = 20
+given = os.environ.get('EIDETIC_SIGNAL_FROM', '')
+following = os.environ.get('EIDETIC_SIGNAL_NEXT', '')
 
 lines = []
 def content_text(content):
@@ -401,17 +389,39 @@ def content_text(content):
                     parts.append(nested)
         return ' '.join(parts)
     return ''
-for line in data.decode('utf-8', 'replace').splitlines():
-    try:
-        msg = json.loads(line.strip())
-        message = msg.get('message') if isinstance(msg.get('message'), dict) else msg
-        role = message.get('role', '')
-        content = content_text(message.get('content', ''))
-        if role in ('user','assistant') and content:
-            lines.append(f'{role}: {content[:1500]}')
-    except Exception:
-        pass
-print('\n'.join(lines[-20:]))
+try:
+    with open(path, 'rb') as f:
+        size = f.seek(0, os.SEEK_END)
+        start = int(given) if given else max(0, size - max_bytes)
+        if start:
+            f.seek(start - 1)
+            f.readline()   # the rest of a cut line, or just the line end
+        else:
+            f.seek(0)
+        end = f.tell()
+        while end < size and not (given and len(lines) >= max_turns):
+            raw = f.readline()
+            try:
+                msg = json.loads(raw.decode('utf-8', 'replace').strip() or '{}')
+            except ValueError:
+                if not raw.endswith(b'\n'):
+                    break   # still being written
+                msg = {}
+            end = f.tell()
+            try:
+                message = msg.get('message') if isinstance(msg.get('message'), dict) else msg
+                role = message.get('role', '')
+                content = content_text(message.get('content', ''))
+                if role in ('user', 'assistant') and content:
+                    lines.append(f'{role}: {content[:1500]}')
+            except Exception:
+                pass
+except OSError:
+    sys.exit(0)
+if following:
+    with open(following, 'w') as f:
+        f.write(str(end))
+print('\n'.join(lines[-max_turns:]))
 PYEOF
 )
 
@@ -530,18 +540,19 @@ if [ -f "$LOCK_RUNNER" ]; then
             # Spool files are removed ONLY after compound ran under the lock.
             if { printf "%s\n" "$spooled" | while IFS= read -r f; do cat "$f"; done; cat; } | python3 "$2" "$3" 2>/dev/null; then
                 printf "%s\n" "$spooled" | while IFS= read -r f; do rm -f "$f"; done
+                exit 0
             fi
-            exit 0
+            exit 1
         fi
-        python3 "$2" "$3" 2>/dev/null || exit 0
+        python3 "$2" "$3" 2>/dev/null
     ' _ "$INDEX" "$COMPOUND" "$PROJECT_DIR" "$SPOOL_DIR" || LOCK_RC=$?
-    if [ "$LOCK_RC" -eq 75 ]; then
-        spool_signals || true
-    fi
+    # Busy or failed: the signals wait in the spool. No room for them either: the
+    # runner keeps the conversation and reads it again.
+    [ "$LOCK_RC" -eq 0 ] || spool_signals || exit 75
 else
     # Acquire lock (shared with SessionStart hook).
     if ! acquire_memory_lock; then
-        spool_signals || true
+        spool_signals || exit 75
         exit 0
     fi
 
@@ -549,7 +560,7 @@ else
     "$INDEX" --lexical-only >/dev/null 2>&1 || true
 
     # Pass to compounding logic (now searches up-to-date index)
-    printf '%s\n' "$RESULT" | python3 "$COMPOUND" "$PROJECT_DIR" 2>/dev/null || exit 0
+    printf '%s\n' "$RESULT" | python3 "$COMPOUND" "$PROJECT_DIR" 2>/dev/null || spool_signals || exit 75
 fi
 
 

@@ -23,7 +23,7 @@ session, which overloads a machine with many sessions.
   so the model is not kept in memory while waiting. `index.sh --incremental` and `update.sh` no longer load it.
 - *Conversations are read once an hour, one at a time.* The Stop hook marks a conversation in `signals-queue/`; the
   runner extracts signals and runs M3 one request after the other, stops at the first silence of the model and waits at
-  least 20 minutes. `EIDETIC_SIGNAL_PROBE_URL` is asked first. M3 reads one agent file per conversation and round.
+  least 20 minutes. It remembers how far it has read, so a busy hour takes several extractions and loses no turn. `EIDETIC_SIGNAL_PROBE_URL` is asked first. M3 reads one agent file per conversation and round.
 - *Linked notes* that cannot be opened keep their last version instead of blocking the index step.
 - `EIDETIC_SCHEDULER=hooks` keeps `install.sh` and `update.sh` from loading the LaunchAgent.
 

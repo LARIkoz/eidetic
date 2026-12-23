@@ -98,15 +98,21 @@ class VectorReuseTest(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assert_aligned(missing={2})   # the old text's vector must not stay under id 2
 
-    def test_other_geometry_is_never_moved(self):
-        self.write_index([(1, "a", "one")])
+    def test_other_geometry_is_left_alone(self):
+        self.write_index([(1, "a", "one"), (2, "a", "two")])
         self.run_model()
-        with sqlite3.connect(self.vectors) as conn:
-            conn.execute("INSERT INTO meta VALUES ('model', 'another-model')")
+        conn = sqlite3.connect(self.vectors)
+        conn.execute("INSERT INTO meta VALUES ('model', 'another-model')")
+        conn.commit()
+        before = conn.execute("SELECT * FROM vectors ORDER BY 1").fetchall()
+        self.write_index([(1, "a", "one"), (3, "a", "new", 2)])
+        self.asked.clear()
+        for run in (embed.run_incremental, embed.run_reuse):
+            with self.assertRaises(RuntimeError):
+                run(self.index, self.vectors)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(conn.execute("SELECT * FROM vectors ORDER BY 1").fetchall(), before)
         conn.close()
-        self.write_index([(2, "a", "one", 2)])
-        self.run_model()
-        self.assertEqual(self.asked, ["n d h one"])
 
     def test_empty_index_keeps_the_vectors(self):
         self.write_index([(1, "a", "one")])
@@ -145,6 +151,7 @@ class BurstTest(unittest.TestCase):
         import resource_budget as budget
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(
                 os.environ, {"EIDETIC_RESOURCE_ROOT": root, "EIDETIC_RESOURCE_WAIT_SECONDS": "0"}):
+            Path(root, ".resource-budget.json").write_text('{"gpu_percent": 0.1}')   # debt outlasts a slow machine
             with mock.patch.dict(os.environ, {"EIDETIC_COMPUTE_BURST": "1"}), \
                     mock.patch.object(budget, "_sleep_until", side_effect=AssertionError("waited")):
                 for _ in range(3):

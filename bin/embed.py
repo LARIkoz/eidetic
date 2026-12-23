@@ -473,8 +473,9 @@ def keep_known_vectors(index_conn, vec_conn):
 
     Returns ({content_hash: [chunk row, ...]} still without a vector, counts).
     """
-    # Hashes are only comparable within one embedder geometry.
-    comparable = _vector_meta_ok(vec_conn)
+    if not _vector_meta_ok(vec_conn):
+        # Rows of two geometries under one stamp cannot be told apart later.
+        raise RuntimeError("vectors.db belongs to another embedder; run index.sh --full")
     missing, moves, kept = {}, [], set()
     vec_conn.execute("BEGIN IMMEDIATE")
     try:
@@ -483,7 +484,7 @@ def keep_known_vectors(index_conn, vec_conn):
                 "SELECT chunk_id, path, section_heading, content_hash, mtime FROM vectors"):
             cpu_checkpoint()
             existing[chunk_id] = (path, heading or "", digest or "", mtime)
-            if comparable and digest:
+            if digest:
                 by_hash[digest] = chunk_id
 
         chunks = 0

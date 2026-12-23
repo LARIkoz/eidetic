@@ -39,6 +39,9 @@ def gone(pid):
     return stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
 
 
+REAL_EXTRACT = runner.extract
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="eidetic-runner-")
@@ -310,10 +313,11 @@ class SignalsTest(Base):
         self.hook = hooks / "session-signals.sh"
         self.read, self.codes = [], {}
 
-        def read(transcript, project):
+        def read(transcript, project, start, following):
+            following.write_text(str(os.path.getsize(transcript)))
             self.read.append((Path(transcript).name, project))
             return self.codes.get(Path(transcript).name, 0)
-        for name, value in (("read_conversation", read), ("busy_reason", lambda model=False: ""),
+        for name, value in (("extract", read), ("busy_reason", lambda model=False: ""),
                             ("mine_conversation", lambda root, t: self.codes.get("m3", 0))):
             patch = mock.patch.object(runner, name, value)
             patch.start()
@@ -346,15 +350,15 @@ class SignalsTest(Base):
         runner.run_signals(self.root)
         runner.run_signals(self.root)
         self.assertEqual(self.read, [("one.jsonl", os.path.realpath(self.home))])
-        self.assertEqual(list(self.queue.iterdir()), [])
+        self.assertEqual([p.name for p in self.queue.iterdir()], ["one.jsonl.seen"])
 
     def test_answer_during_the_extraction_is_not_lost(self):
         self.answer("one", age=3700)
 
-        def read(transcript, project):
+        def read(*_):
             self.answer("one")
             return 0
-        with mock.patch.object(runner, "read_conversation", read):
+        with mock.patch.object(runner, "extract", read):
             runner.run_signals(self.root)
         self.assertTrue((self.queue / "one.jsonl.mark").exists())
 
@@ -372,14 +376,96 @@ class SignalsTest(Base):
         self.assertEqual([name for name, _ in self.read], ["bad.jsonl", "good.jsonl"])
         self.assertTrue((self.queue / "bad.jsonl.mark").exists())
 
-    def test_silent_model_during_m3_ends_the_round_without_reading_twice(self):
+    def test_unfinished_m3_is_owed_without_a_second_extraction(self):
         self.answer("one", age=9000)
         self.answer("two", age=8000)
         self.codes["m3"] = 75
         runner.run_signals(self.root)
         self.assertEqual([name for name, _ in self.read], ["one.jsonl"])
-        self.assertEqual([p.name for p in self.queue.iterdir()], ["two.jsonl.mark"])
+        self.assertTrue((self.queue / "one.jsonl.m3").exists())
+        self.assertTrue((self.queue / "two.jsonl.mark").exists())
         self.assertEqual(self.signals()["failures"], 1)
+        self.assertTrue(self.answer("one").exists())        # a new answer has its own mark
+        self.codes.clear()
+        later = time.time() + 3000                          # before the new mark is ripe
+        with mock.patch.object(runner.time, "time", lambda: later), \
+                mock.patch.dict(os.environ, {"EIDETIC_SIGNAL_DELAY": "2000"}):
+            os.utime(self.queue / "one.jsonl.mark", (later,) * 2)
+            runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read], ["one.jsonl", "two.jsonl"])
+        self.assertEqual({p.name for p in self.queue.iterdir()},
+                         {"one.jsonl.seen", "two.jsonl.seen", "one.jsonl.mark"})
+
+    def test_process_killed_during_m3_still_owes_it(self):
+        self.answer("one", age=9000)
+        with mock.patch.object(runner, "mine_conversation", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.run_signals(self.root)
+        runner.run_signals(self.root)
+        self.assertTrue((self.queue / "one.jsonl.m3").exists())
+
+    def talk(self, name, first, last):
+        with open(self.home / (name + ".jsonl"), "a") as f:
+            for i in range(first, last):
+                f.write(json.dumps({"type": "tool", "result": "x" * 500}) + "\n")
+                f.write(json.dumps({"message": {"role": "user", "content": "turn-%d." % i}}) + "\n")
+
+    def fake_program(self, name, text):
+        if not (self.root / "bin").exists():
+            shutil.copytree(REPO / "bin", self.root / "bin", ignore=shutil.ignore_patterns("__pycache__"))
+        (self.root / "bin" / name).write_text(text)
+
+    LOCAL = {"EIDETIC_SIGNAL_SKIP_CLAUDE": "1", "EIDETIC_SIGNAL_LOCAL": "shimnachi",
+             "EIDETIC_SIGNAL_LOCAL_ONLY": "1"}
+
+    def test_every_turn_of_a_busy_hour_is_read_once(self):
+        """The real hook; only the model is replaced, by one that notes its prompt."""
+        asked = self.root / "asked"
+        self.fake_program("local_signal_extract.py", "import sys\nopen(%r, 'a').write(sys.stdin.read()"
+                                                     " + '=====')\nprint('EMPTY')\n" % str(asked))
+        self.answer("busy", age=9000)
+        self.talk("busy", 0, 95)
+        with mock.patch.dict(os.environ, dict(self.LOCAL, EIDETIC_SIGNAL_DELAY="0")), \
+                mock.patch.object(runner, "extract", REAL_EXTRACT):
+            runner.run_signals(self.root)
+            self.assertTrue((self.queue / "busy.jsonl.mark").exists())   # 80 of 95 read, the rest stays
+            runner.run_signals(self.root)
+            self.talk("busy", 95, 99)
+            whole = json.dumps({"message": {"role": "user", "content": "turn-99."}}) + "\n"
+            with open(self.home / "busy.jsonl", "a") as f:
+                f.write(whole[:20])                       # the last line is still being written
+            os.replace(self.answer_mark("busy"), self.queue / "busy.jsonl.mark")
+            runner.run_signals(self.root)
+            with open(self.home / "busy.jsonl", "a") as f:
+                f.write(whole[20:])
+            subprocess.run(["/bin/bash", str(self.hook)], check=True, timeout=20, text=True,
+                           input=json.dumps({"transcript_path": str(self.home / "busy.jsonl")}))
+            runner.run_signals(self.root)
+        text = asked.read_text()
+        self.assertEqual([text.count("turn-%d." % i) for i in range(100)], [1] * 100)
+        self.assertEqual(text.count("====="), 7)
+        self.assertEqual([p.name for p in self.queue.iterdir()], ["busy.jsonl.seen"])
+
+    def answer_mark(self, name):
+        path = self.root / "mark"
+        path.write_text("{}\n{}\n".format(self.home / (name + ".jsonl"), self.home))
+        return path
+
+    def test_signals_that_cannot_be_filed_are_kept(self):
+        self.fake_program("local_signal_extract.py", "print('Decision: keep the queue.')\n")
+        self.fake_program("compound.py", "raise SystemExit(1)\n")
+        self.talk("t", 0, 5)
+
+        def run():
+            return subprocess.run(["/bin/bash", str(self.hook)], text=True, timeout=60, capture_output=True,
+                                  env=dict(os.environ, EIDETIC_SIGNALS_NOW="1", **self.LOCAL),
+                                  input=json.dumps({"transcript_path": str(self.home / "t.jsonl")})).returncode
+        self.assertEqual(run(), 0)
+        spool = self.root / "signals-spool"
+        self.assertIn("keep the queue", "".join(p.read_text() for p in spool.iterdir()))
+        os.replace(spool, self.root / "spool-before")
+        spool.write_text("no folder can be made here")
+        self.assertEqual(run(), 75)
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)
@@ -391,7 +477,7 @@ class SignalsTest(Base):
         self.assertIn("signals waits", runner.status(self.root)[0])
 
     def test_killed_round_gives_its_conversation_back(self):
-        os.replace(self.answer("one", age=9000), self.queue / "one.jsonl.work")
+        os.replace(self.answer("one", age=9000), self.queue / "one.jsonl.mark.work")
         runner.run_signals(self.root)
         self.assertTrue((self.queue / "one.jsonl.mark").exists())
 
