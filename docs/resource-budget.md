@@ -49,7 +49,8 @@ can resume it even when the file modification times have not changed. This does
 not retroactively recover work interrupted in older indexer versions, or make
 M1/M2 multi-file updates transactional.
 
-Each incremental CLI run drains at most one pending semantic card, leaving the
+Where `bin/maintenance_runner.py` serves the store, `bin/model_run.py` drains the
+queue. Elsewhere (topic bases) each incremental CLI run drains at most one pending semantic card, leaving the
 rest durably queued and reporting the remaining count. Later indexing requests
 drain the oldest pending work first; an escaping hook error rotates the failed
 batch to the tail without dropping it. `EIDETIC_INGEST_BATCH_SIZE` can change this

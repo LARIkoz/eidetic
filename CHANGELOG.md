@@ -15,8 +15,17 @@ session, which overloads a machine with many sessions.
 - *Optional work waits* for memory and load limits (`EIDETIC_MAX_PRESSURE_LEVEL`, `EIDETIC_MIN_FREE_PCT`,
   `EIDETIC_MAX_LOAD_PER_CORE`).
 - *`maintenance.sh off|on|status`*; the file `.signals-off` stops only signal extraction and M3.
-- *Not in this step:* vectors and semantic maintenance no longer run on their own until they move into the runner.
-  `index.sh --incremental` and `vector_maintenance.py` still do them on request.
+- *Vectors follow the text.* A chunk with a new id but known text takes over its vector (`embed.py --reuse`, no
+  model, after every index run). Editing one line used to re-embed every chunk of the note.
+- *One model load for everything.* `bin/model_run.py` computes missing vectors and works through the semantic queue in
+  one process: at most every `EIDETIC_VECTOR_INTERVAL` (3 h), only at normal memory pressure with
+  `EIDETIC_VECTOR_MIN_FREE_PCT` (40) free, not during `EIDETIC_VECTOR_QUIET`. It pays its compute budget after the run,
+  so the model is not kept in memory while waiting. `index.sh --incremental` and `update.sh` no longer load it.
+- *Conversations are read once an hour, one at a time.* The Stop hook marks a conversation in `signals-queue/`; the
+  runner extracts signals and runs M3 one request after the other, stops at the first silence of the model and waits at
+  least 20 minutes. `EIDETIC_SIGNAL_PROBE_URL` is asked first. M3 reads one agent file per conversation and round.
+- *Linked notes* that cannot be opened keep their last version instead of blocking the index step.
+- `EIDETIC_SCHEDULER=hooks` keeps `install.sh` and `update.sh` from loading the LaunchAgent.
 
 **Store-hygiene fixes from a live-store audit (2026-11-19).**
 

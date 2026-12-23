@@ -206,6 +206,14 @@ def _classify(project_dir, path):
     return rel, parent_sid, ("workflow" if wf else "plain"), wf, stem
 
 
+def drain_cap():
+    """DRAIN_CAP, or less when the caller limits the requests per conversation."""
+    try:
+        return max(0, min(DRAIN_CAP, int(os.environ.get("EIDETIC_M3_DRAIN_CAP", DRAIN_CAP))))
+    except ValueError:
+        return DRAIN_CAP
+
+
 def enumerate_eligible(project_dir, project_slug, floor_ns, done_map, now_ns):
     """One directory walk (NFR-5) → (selected ≤DRAIN_CAP newest-mtime-first,
     counters). Eligibility = the four FR-1 rules; `eligible` counts pre-cap,
@@ -233,12 +241,12 @@ def enumerate_eligible(project_dir, project_slug, floor_ns, done_map, now_ns):
     counters = {
         "scanned": len(scanned),
         "eligible": len(eligible),
-        "backlog": max(0, len(eligible) - DRAIN_CAP),
+        "backlog": max(0, len(eligible) - drain_cap()),
         "oldest_eligible_s": (
             int((now_ns - min(m for _, m in eligible)) / 1e9)
             if eligible else 0),
     }
-    return eligible[:DRAIN_CAP], counters
+    return eligible[:drain_cap()], counters
 
 
 def _drain_one(path, mtime_ns, project_dir, slug, memory_system):

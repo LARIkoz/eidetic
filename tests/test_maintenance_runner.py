@@ -62,7 +62,9 @@ class Base(unittest.TestCase):
         return runner.load_state(self.root)
 
 
-class ScheduleTest(Base):
+class Steps(Base):
+    """Every step is replaced by an entry in self.calls."""
+
     def setUp(self):
         super().setUp()
         self.calls = []
@@ -73,15 +75,19 @@ class ScheduleTest(Base):
                 self.calls.append(name)
                 return self.results.get(name, (0, ""))
             return run
-        for name in ("index", "drift", "vault"):
+        for name in ("index", "drift", "vault", "reuse", "model"):
             patch = mock.patch.object(runner, "run_" + name, step(name))
             patch.start()
             self.addCleanup(patch.stop)
         self.reason = ""
-        patch = mock.patch.object(runner, "busy_reason", lambda: self.reason)
+        self.model_reason = ""
+        patch = mock.patch.object(runner, "busy_reason",
+                                  lambda model=False: self.model_reason if model else self.reason)
         patch.start()
         self.addCleanup(patch.stop)
 
+
+class ScheduleTest(Steps):
     def test_many_marks_make_one_run(self):
         for _ in range(50):
             self.mark(-1)
@@ -208,6 +214,206 @@ class ScheduleTest(Base):
         self.assertEqual(self.calls, ["index"] * 4)
 
 
+class ModelTest(Steps):
+    """The embedding model: rarely, only when calm, never twice in a row."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "db").mkdir()
+        self.wanted = True
+        patch = mock.patch.object(runner, "model_wanted", lambda root: self.wanted)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def model_runs(self, now):
+        self.calls.clear()
+        with mock.patch.object(runner.time, "time", lambda: now):
+            runner.run_all(self.root)
+        return self.calls.count("model")
+
+    def test_at_most_every_three_hours_even_after_failures(self):
+        now = time.time()
+        self.assertEqual(self.model_runs(now), 1)
+        self.assertEqual(self.model_runs(now + 10700), 0)
+        self.results["model"] = (124, "timed out")
+        self.assertEqual(self.model_runs(now + 10900), 1)
+        self.assertEqual(self.model_runs(now + 10900 + 400), 0)   # the first wait is over
+        self.assertEqual(self.model_runs(now + 10900 + 10900), 1)
+
+    def test_nothing_to_compute_loads_nothing(self):
+        self.wanted = False
+        self.assertEqual(self.model_runs(time.time()), 0)
+
+    def test_waits_for_its_own_stricter_limits(self):
+        self.model_reason = "31% memory free"
+        self.assertEqual(self.model_runs(time.time()), 0)
+        self.assertEqual(self.state()["model"]["waiting"], "31% memory free")
+        self.model_reason = ""
+        self.assertEqual(self.model_runs(time.time()), 1)
+
+    def test_quiet_hours(self):
+        def at(text):
+            return time.mktime(time.strptime("2026-01-15 " + text, "%Y-%m-%d %H:%M"))
+        with mock.patch.dict(os.environ, {"EIDETIC_VECTOR_QUIET": "03:00-06:45"}):
+            self.assertEqual([runner.quiet_now(at(t)) for t in ("02:59", "03:00", "06:44", "06:45")],
+                             [False, True, True, False])
+            self.assertEqual(self.model_runs(at("04:00")), 0)
+            self.assertEqual(self.model_runs(at("07:00")), 1)
+        with mock.patch.dict(os.environ, {"EIDETIC_VECTOR_QUIET": "23:00-01:00"}):
+            self.assertEqual([runner.quiet_now(at(t)) for t in ("22:59", "23:30", "00:30", "01:00")],
+                             [False, True, True, False])
+
+    def test_vectors_of_unchanged_text_follow_every_index_run(self):
+        (self.root / "db/vectors.db").touch()
+        self.mark(-1)
+        runner.run_all(self.root)
+        runner.run_all(self.root)
+        self.assertEqual(self.calls.count("reuse"), 1)
+        self.mark()
+        runner.run_all(self.root)
+        self.assertEqual(self.calls.count("reuse"), 2)
+
+
+class ModelRunTest(Base):
+    def test_semantic_queue_is_worked_through_card_by_card(self):
+        import index_impl
+        import model_run
+        (self.root / "db").mkdir()
+        db = str(self.root / "db/index.db")
+        conn = index_impl.init_db(db)
+        index_impl.set_pending_ingest_paths(conn, ["a", "bad", "c"])
+        conn.commit()
+        conn.close()
+        batches = []
+
+        def maintain(conn, pending, enabled):
+            batches.append(pending[0])
+            left = pending[1:] + (pending[:1] if pending[0] == "bad" else [])
+            index_impl.set_pending_ingest_paths(conn, left)
+            conn.commit()
+            return left
+        with mock.patch.object(index_impl, "maintain_pending", maintain), \
+                mock.patch.dict(os.environ, {"EIDETIC_CONFIDENCE_EVENTS": "on"}):
+            self.assertEqual(model_run.run_semantic(db, lambda: True), (2, 3))
+        self.assertEqual(batches, ["a", "bad", "c"])
+        self.assertEqual(runner.semantic_queue(self.root), 1)
+
+
+class SignalsTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.queue = self.root / "signals-queue"
+        self.queue.mkdir()
+        hooks = self.home / ".claude/hooks"
+        hooks.mkdir(parents=True)
+        shutil.copy(REPO / "hooks/session-signals.sh", hooks)
+        self.hook = hooks / "session-signals.sh"
+        self.read, self.codes = [], {}
+
+        def read(transcript, project):
+            self.read.append((Path(transcript).name, project))
+            return self.codes.get(Path(transcript).name, 0)
+        for name, value in (("read_conversation", read), ("busy_reason", lambda model=False: ""),
+                            ("mine_conversation", lambda root, t: self.codes.get("m3", 0))):
+            patch = mock.patch.object(runner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def answer(self, name, age=0.0, **environment):
+        """What Claude Code does after an answer."""
+        transcript = self.home / (name + ".jsonl")
+        transcript.write_text("{}")
+        subprocess.run(["/bin/bash", str(self.hook)], check=True, timeout=20, cwd=str(self.home),
+                       input=json.dumps({"session_id": "s", "transcript_path": str(transcript)}),
+                       text=True, env=dict(os.environ, **environment))
+        mark = self.queue / (name + ".jsonl.mark")
+        if age:
+            os.utime(mark, (time.time() - age,) * 2)
+        return mark
+
+    def signals(self):
+        return runner.load_state(self.root, runner.SIGNAL_STATE).get("signals", {})
+
+    def test_many_answers_become_one_extraction_after_the_delay(self):
+        mark = self.answer("one")
+        self.assertEqual(mark.stat().st_mode & 0o77, 0)
+        runner.run_signals(self.root)
+        self.assertEqual(self.read, [])
+        self.answer("one", age=3700)
+        first = mark.stat().st_mtime
+        self.answer("one")
+        self.assertEqual(mark.stat().st_mtime, first)   # a later answer does not push it back
+        runner.run_signals(self.root)
+        runner.run_signals(self.root)
+        self.assertEqual(self.read, [("one.jsonl", os.path.realpath(self.home))])
+        self.assertEqual(list(self.queue.iterdir()), [])
+
+    def test_answer_during_the_extraction_is_not_lost(self):
+        self.answer("one", age=3700)
+
+        def read(transcript, project):
+            self.answer("one")
+            return 0
+        with mock.patch.object(runner, "read_conversation", read):
+            runner.run_signals(self.root)
+        self.assertTrue((self.queue / "one.jsonl.mark").exists())
+
+    def test_failure_ends_the_round_keeps_the_conversation_and_waits(self):
+        self.answer("bad", age=9000)
+        self.answer("good", age=8000)
+        self.codes["bad.jsonl"] = 75
+        runner.run_signals(self.root)
+        runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read], ["bad.jsonl"])
+        self.assertGreater(self.signals()["next_try"], time.time() + 1100)
+        later = time.time() + 1300
+        with mock.patch.object(runner.time, "time", lambda: later):
+            runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read], ["bad.jsonl", "good.jsonl"])
+        self.assertTrue((self.queue / "bad.jsonl.mark").exists())
+
+    def test_silent_model_during_m3_ends_the_round_without_reading_twice(self):
+        self.answer("one", age=9000)
+        self.answer("two", age=8000)
+        self.codes["m3"] = 75
+        runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read], ["one.jsonl"])
+        self.assertEqual([p.name for p in self.queue.iterdir()], ["two.jsonl.mark"])
+        self.assertEqual(self.signals()["failures"], 1)
+
+    def test_closed_server_starts_nothing_and_is_no_failure(self):
+        self.answer("one", age=9000)
+        with mock.patch.dict(os.environ, {"EIDETIC_SIGNAL_PROBE_URL": "http://127.0.0.1:9/"}):
+            runner.run_signals(self.root)
+        self.assertEqual(self.read, [])
+        self.assertIn("not reachable", self.signals()["waiting"])
+        self.assertFalse(self.signals().get("failures"))
+        self.assertIn("signals waits", runner.status(self.root)[0])
+
+    def test_killed_round_gives_its_conversation_back(self):
+        os.replace(self.answer("one", age=9000), self.queue / "one.jsonl.work")
+        runner.run_signals(self.root)
+        self.assertTrue((self.queue / "one.jsonl.mark").exists())
+
+    def test_deleted_conversation_leaves_the_queue(self):
+        self.answer("one", age=9000)
+        (self.home / "one.jsonl").unlink()
+        runner.run_signals(self.root)
+        self.assertEqual((self.read, list(self.queue.iterdir())), ([], []))
+
+    def test_extraction_without_an_answer_reports_it(self):
+        text = "x" * 600
+        transcript = self.home / "t.jsonl"
+        transcript.write_text("".join(json.dumps({"message": {"role": role, "content": text}}) + "\n"
+                                      for role in ("user", "assistant")))
+        result = subprocess.run(
+            ["/bin/bash", str(self.hook)], input=json.dumps({"transcript_path": str(transcript)}),
+            text=True, capture_output=True, timeout=30,
+            env=dict(os.environ, EIDETIC_SIGNALS_NOW="1", EIDETIC_SIGNAL_SKIP_CLAUDE="1",
+                     EIDETIC_SIGNAL_LOCAL="shimnachi", EIDETIC_SIGNAL_LOCAL_ONLY="1"))
+        self.assertEqual(result.returncode, 75, result.stderr)
+
+
 class LimitsTest(Base):
     def reason(self, level, free, load, **settings):
         with mock.patch.object(runner, "pressure", lambda: (level, free, load)), \
@@ -322,6 +528,14 @@ class StatusTest(Base):
             conn.executemany("INSERT INTO {}) VALUES (?)".format(table), [(i,) for i in range(count)])
             conn.commit()
             conn.close()
+
+    def test_step_that_is_running_is_not_a_failure(self):
+        runner.save_state(self.root, {"vault": {"failures": 1, "error": "interrupted",
+                                                "next_try": time.time() + 900}})
+        with open(self.root / ".maintenance.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("vault is running", runner.status(self.root)[0])
+        self.assertIn("vault failed 1x (interrupted)", runner.status(self.root)[0])
 
     def test_healthy_line_needs_no_attention(self):
         self.databases(20, 19)
@@ -493,6 +707,40 @@ class HookTest(Base):
         self.run_maintenance()
         self.assertEqual(indexed(), 0)
 
+    def test_linked_note_that_cannot_be_opened_keeps_its_last_version(self):
+        outside = self.home / "elsewhere"
+        outside.mkdir()
+        (outside / "SKILL.md").write_text(CARD.format("linked"))
+        (self.home / ".claude/skills").mkdir(parents=True, exist_ok=True)
+        (self.home / ".claude/skills/linked").symlink_to(outside)
+        with mock.patch.object(runner, "linked_notes_readable", lambda: True):
+            self.assertEqual(runner.run_index(self.root)[0], 0)
+        (outside / "SKILL.md").write_text(CARD.format("linked") + "Second version.\n")
+        os.utime(outside / "SKILL.md", (time.time() + 5,) * 2)
+        with mock.patch.object(runner, "linked_notes_readable", lambda: False):
+            code, line = runner.run_index(self.root)
+        self.assertEqual((code, line.startswith(runner.NOTE)), (0, True))
+        self.assertNotIn("Second version", self.indexed_text())
+        self.assertEqual(runner.run_index(self.root)[0], 0)
+        self.assertIn("Second version", self.indexed_text())
+
+    def indexed_text(self):
+        conn = sqlite3.connect(str(self.root / "db/index.db"))
+        try:
+            return "\n".join(row[0] for row in conn.execute("SELECT content FROM memory_chunks"))
+        finally:
+            conn.close()
+
+    def test_incremental_index_leaves_the_model_to_the_runner(self):
+        (self.root / ".maintenance-heartbeat").touch()
+        env = dict(os.environ, EIDETIC_CONFIDENCE_EVENTS="on")
+        result = subprocess.run([sys.executable, str(self.root / "bin/index_impl.py"), "--incremental",
+                                 str(self.root / "db/index.db")], env=env, capture_output=True,
+                                text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Semantic maintenance: 0", result.stdout)
+        self.assertGreater(runner.semantic_queue(self.root), 0)
+
     def test_changed_notes_are_queued_for_semantic_work(self):
         (self.home / ".claude/settings.json").write_text(
             json.dumps({"env": {"EIDETIC_CONFIDENCE_EVENTS": "on"}}))
@@ -556,6 +804,13 @@ class AgentTest(Base):
             self.assertEqual(runner.main(["install-agent"]), 0)
             self.assertEqual(runner.main(["remove-agent"]), 0)
         self.assertFalse(runner.agent_path().exists())
+
+    def test_scheduler_setting_keeps_the_agent_away(self):
+        (self.root / "local.env").write_text("EIDETIC_SCHEDULER=hooks\n")
+        with mock.patch.object(runner, "real_home", lambda: True), \
+                mock.patch.object(runner.sys, "platform", "darwin"), \
+                mock.patch.object(runner, "launchctl", side_effect=AssertionError("launchctl called")):
+            self.assertEqual(runner.main(["install-agent"]), 0)
 
     def test_definition(self):
         d = runner.agent_definition(self.root)

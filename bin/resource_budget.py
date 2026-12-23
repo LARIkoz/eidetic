@@ -451,6 +451,12 @@ def _settle(root, state, policy, cpu, start, gpu_elapsed=0.0, *, wait=True):
         _sleep_until(max(state["cpu_deadline"], state["gpu_deadline"]))
 
 
+def burst():
+    """One bounded background run pays its cooldown after it has ended. Waiting
+    between batches would keep the loaded model in memory several times longer."""
+    return os.environ.get("EIDETIC_COMPUTE_BURST") == "1"
+
+
 def cpu_admission():
     """Bound subsequent lexical work using the atomically published CPU debt.
 
@@ -494,7 +500,7 @@ def cpu_checkpoint(force=False, *, wait=True):
             _work_receipt()
             raise
         # GPU cooldown cannot block a lexical read or index-file scan.
-        if wait:
+        if wait and not burst():
             _admission_wait(state["cpu_deadline"], expires)
 
 
@@ -539,8 +545,9 @@ def compute_slot(kind="cpu"):
                     _settle(root, state, policy, cpu, _last_wall, wait=False)
                     first_admission = False
                     deadline = max(state["cpu_deadline"], state["gpu_deadline"])
-                    if deadline <= monotonic():
-                        _sleep_until(deadline)
+                    if deadline <= monotonic() or burst():
+                        if not burst():
+                            _sleep_until(deadline)
                         start_cpu, start_wall = time.process_time(), monotonic()
                         _depth = 1
                         _gpu_active = kind == "gpu"
@@ -580,5 +587,5 @@ def compute_slot(kind="cpu"):
         finally:
             # Completed work may cool longer than admission waits. Release the
             # shared lock first so CPU-only reads can settle their own debt.
-            if completed and not cancelled and os.environ.get("EIDETIC_RETURN_COMPLETED_COMPUTE") != "1":
+            if completed and not cancelled and not burst() and os.environ.get("EIDETIC_RETURN_COMPLETED_COMPUTE") != "1":
                 _sleep_until(deadline)

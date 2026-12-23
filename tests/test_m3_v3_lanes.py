@@ -264,6 +264,15 @@ class AcquisitionLaneTest(unittest.TestCase):
         self.assertEqual(row["judge"], "judge_unavailable")
         self.assertFalse(row["would_file"])
 
+    def test_silent_judge_is_asked_once(self):
+        judge = mock.Mock(return_value="judge_unavailable")
+        cands = [self._cand(claim=VALID_ACQ["claim"] + " v%d" % i) for i in range(3)]
+        with mock.patch.object(m3_judge, "verdict", judge):
+            tally, outcomes = acq.process(None, cands, memory_system=self.ms, turns=self.TURNS)
+        self.assertEqual(judge.call_count, 1)
+        self.assertEqual(outcomes, ["judge_unavailable"] * 3)
+        self.assertEqual(tally, {"judge_unavailable": 3})
+
     def test_one_candidate_crash_never_kills_the_run(self):
         boom = mock.Mock(side_effect=[RuntimeError("boom"), "entailed"])
         with mock.patch.object(m3_judge, "verdict", boom):
@@ -362,6 +371,16 @@ class HookRoutingTest(unittest.TestCase):
         line = json.loads(buf.getvalue().strip().splitlines()[-1])
         self.assertNotEqual(line.get("m3_driver"), "error", line)
         return line
+
+    def test_silent_model_is_reported_only_to_the_runner(self):
+        meta = {"error": "provider:timeout", "turns": 2}
+        env = {"EIDETIC_M3_AGENT_LANE": "on"}
+        with mock.patch.object(miner, "mine_transcript", return_value=([], meta)), \
+                mock.patch.dict(os.environ, env):
+            self.assertEqual(self._run_hook()["agent"]["status"], "skipped")   # and exit 0
+            with mock.patch.dict(os.environ, {"EIDETIC_SIGNALS_NOW": "1"}), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(m3_hook.main(["m3_hook.py", self.transcript]), 75)
 
     def test_two_runs_second_is_all_cache_hits(self):
         cands = [dict(VALID_RECALL, session_id="sess-42", project_slug=""),

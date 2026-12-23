@@ -148,12 +148,20 @@ def process(transcript_path, candidates, *, memory_system=None, turns=None,
             turns = _miner.read_turns(transcript_path)
         except Exception:
             turns = []
+    silent = False
     for cand in candidates or []:
+        if silent:
+            # The judge did not answer: asking again only fills its queue. The
+            # rest stays unjudged and is retried like the one that failed.
+            tally["judge_unavailable"] = tally.get("judge_unavailable", 0) + 1
+            outcomes.append("judge_unavailable")
+            continue
         try:
             outcome = _process_one(cand, turns, memory_system,
                                    dark_file, extra_fields, stats)
         except Exception:  # one candidate never kills the run (hook contract)
             outcome = "error"
+        silent = outcome == "judge_unavailable"
         tally[outcome] = tally.get(outcome, 0) + 1
         outcomes.append(outcome)
     return tally, outcomes

@@ -237,6 +237,8 @@ def _vector_gate(signal_text, candidate_text, embedder=None):
     global _vector_gate_warned
     production = embedder is None
     if production:
+        if os.environ.get("EIDETIC_VECTOR_GATE", "").strip().lower() == "off":
+            return None  # the caller will not load the model for one pair of texts
         vector_db = DB_PATH.replace("index.db", "vectors.db")
         if not os.path.exists(vector_db):
             return None

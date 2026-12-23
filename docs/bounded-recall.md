@@ -46,6 +46,9 @@ vector geometry, corpus, source file or existing memory store is replaced.
 Background work no longer runs inside hooks. `hooks/semantic-maintenance.sh` and
 SessionStart only touch `.maintenance-wanted`; `bin/maintenance_runner.py` does the
 work once per machine. See its module docstring for files, settings and limits.
+Vectors and M1/M2 share one model load in `bin/model_run.py`. That run sets
+`EIDETIC_COMPUTE_BURST=1`: it records its compute debt as usual but does not wait between
+batches, because waiting would keep the loaded model in memory. Later work pays the debt.
 M1/M2 activation remains opt-in through the user's settings, which the runner reads.
 Neither uses Darwin `taskpolicy -b` (which can starve model file reads). Install and
 update keep one asynchronous Stop hook and preserve unrelated hooks. Timeouts of a

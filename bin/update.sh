@@ -244,13 +244,13 @@ run_refresh_step() {
     return 0
 }
 
-run_refresh_step "fts-index" "$MEMORY_SYSTEM/bin/index.sh" --incremental
+run_refresh_step "fts-index" "$MEMORY_SYSTEM/bin/index.sh" --lexical-only
 if python3 -c "import tree_sitter" 2>/dev/null; then
     run_refresh_step "code-index" python3 "$MEMORY_SYSTEM/bin/code_index.py" "$MEMORY_SYSTEM/db/index.db" "$MEMORY_SYSTEM" --slug claude-memory-system
 fi
-if [ -f "$MEMORY_SYSTEM/db/vectors.db" ]; then
-    run_refresh_step "vectors" python3 "$MEMORY_SYSTEM/bin/vector_maintenance.py" "$MEMORY_SYSTEM/bin/embed.py" "$MEMORY_SYSTEM/db/index.db" "$MEMORY_SYSTEM/db/vectors.db" "$MEMORY_SYSTEM/embed-last.log"
-fi
+# Vectors and semantic checks need the model: the runner loads it once, when the
+# machine is calm.
+touch "$MEMORY_SYSTEM/.maintenance-wanted"
 run_refresh_step "memory-context" python3 "$MEMORY_SYSTEM/bin/assemble_context.py" "$MEMORY_SYSTEM/db/index.db" "$HOME/.claude/rules/memory-context.md" "$(pwd)"
 
 python3 - "$META" "$NEW_VER" "$NEW_SHA" "$REPO" << 'PYEOF'

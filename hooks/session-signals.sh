@@ -14,6 +14,28 @@ MEMORY_SYSTEM="${EIDETIC_MEMORY_SYSTEM:-$HOME/.claude/memory-system}"
 # Off switches: while either file exists, no signal extraction and no M3 mining.
 [ ! -e "$MEMORY_SYSTEM/.signals-off" ] || exit 0
 [ ! -e "$MEMORY_SYSTEM/.maintenance-off" ] || exit 0
+INPUT=$(cat)
+
+# Called after an answer: only leave a mark, one per conversation, and start
+# nothing. bin/maintenance_runner.py reads the marked conversations one at a time
+# and calls this script again with EIDETIC_SIGNALS_NOW=1. An existing mark stays
+# as it is, so its age is the age of the first unread answer.
+if [ "${EIDETIC_SIGNALS_NOW:-}" != "1" ]; then
+    [[ "$INPUT" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] || exit 0
+    MARKED="${BASH_REMATCH[1]//\\\//\/}"
+    [ -f "$MARKED" ] || exit 0
+    QUEUE="$MEMORY_SYSTEM/signals-queue"
+    KEY="${MARKED##*/}"
+    MARK="$QUEUE/${KEY//[^A-Za-z0-9._-]/_}.mark"
+    [ ! -e "$MARK" ] || exit 0
+    umask 077
+    mkdir -p "$QUEUE"
+    printf '%s\n%s\n' "$MARKED" "$PWD" > "$MARK.$$"
+    mv -f "$MARK.$$" "$MARK"
+    exit 0
+fi
+PROJECT_DIR="${EIDETIC_PROJECT_DIR:-$PWD}"
+
 COMPOUND="$MEMORY_SYSTEM/bin/compound.py"
 INDEX="$MEMORY_SYSTEM/bin/index.sh"
 # Pin an EXACT model id (not the 'sonnet' alias): a user's ANTHROPIC_DEFAULT_SONNET_MODEL
@@ -310,7 +332,6 @@ run_codex_extraction_with_fallback() {
 }
 
 # Read transcript path from stdin JSON
-INPUT=$(cat)
 TRANSCRIPT=$(echo "$INPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('transcript_path',''))" 2>/dev/null || echo "")
 
 if [ -z "$TRANSCRIPT" ] || [ ! -f "$TRANSCRIPT" ]; then
@@ -323,20 +344,8 @@ if [ "$TSIZE" -lt 1000 ]; then
     exit 0
 fi
 
-# --- M3 auto-file driver (DARK; two independent locks) ------------------------
-# Mines this transcript for memory-recall answers and drives them through the
-# judge-gated filing pipeline (m3_hook.py). No-op unless EIDETIC_M3_DRIVER=on;
-# filing additionally requires EIDETIC_M3_AUTOFILE=on inside the gate.
-# Runs HERE (before the signal-extraction path) and in the BACKGROUND so it is
-# INDEPENDENT of that path — signal extraction has several early exits on empty/
-# failed codex output (lines below) that would otherwise starve M3 of ever firing.
-# Backgrounded + disowned so it survives this script's own exit; own loud log.
-if [ "${EIDETIC_M3_DRIVER:-}" = "on" ]; then
-    mkdir -p "$MEMORY_SYSTEM/events" 2>/dev/null || true
-    ( python3 "$MEMORY_SYSTEM/bin/m3_hook.py" "$TRANSCRIPT" \
-        >> "$MEMORY_SYSTEM/events/m3_driver.log" 2>&1 || true ) &
-    disown 2>/dev/null || true
-fi
+# M3 (bin/m3_hook.py) is started by the runner after this script, never beside it:
+# both ask the same local model.
 
 # Extract the end of the transcript for signal extraction (cost control).
 # Claude Code JSONL stores role/content under message.*, while older tests used
@@ -475,6 +484,8 @@ fi
 rm -f "$PROMPT_FILE"
 SIGNAL_LINES=$(printf '%s\n' "$RESULT" | grep -c -E '^(Decision|Rule|Worked|Failed|Knowledge):' || true)
 signal_log "route=$SIGNAL_ROUTE lines=${SIGNAL_LINES:-0}"
+# No route answered: tell the runner, which keeps the conversation and waits.
+case "$SIGNAL_ROUTE" in none|skipped-local-only) exit 75 ;; esac
 
 if is_empty_result "$RESULT"; then
     exit 0
@@ -523,7 +534,7 @@ if [ -f "$LOCK_RUNNER" ]; then
             exit 0
         fi
         python3 "$2" "$3" 2>/dev/null || exit 0
-    ' _ "$INDEX" "$COMPOUND" "$(pwd)" "$SPOOL_DIR" || LOCK_RC=$?
+    ' _ "$INDEX" "$COMPOUND" "$PROJECT_DIR" "$SPOOL_DIR" || LOCK_RC=$?
     if [ "$LOCK_RC" -eq 75 ]; then
         spool_signals || true
     fi
@@ -538,7 +549,7 @@ else
     "$INDEX" --lexical-only >/dev/null 2>&1 || true
 
     # Pass to compounding logic (now searches up-to-date index)
-    printf '%s\n' "$RESULT" | python3 "$COMPOUND" "$(pwd)" 2>/dev/null || exit 0
+    printf '%s\n' "$RESULT" | python3 "$COMPOUND" "$PROJECT_DIR" 2>/dev/null || exit 0
 fi
 
 

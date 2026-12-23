@@ -3,7 +3,9 @@
 
 Hooks only touch `.maintenance-wanted`. This runner, started every few minutes
 by a LaunchAgent (or by a hook when no scheduler has run lately), turns any
-number of marks into one run: text index, drift check, vault export.
+number of marks into one run: text index, vectors of unchanged text, drift
+check, vault export, and at most every few hours one load of the embedding
+model. Conversations wait in `signals-queue/` and are read one at a time.
 
 Files in the memory-system root:
   .maintenance-wanted      mark; its mtime is "work was last asked for"
@@ -11,6 +13,9 @@ Files in the memory-system root:
   .maintenance-heartbeat   mtime of the last scheduler start
   .maintenance-state.json  per step: last success, failures in a row, next try
   .maintenance.lock        held for a whole run
+  .signals-off             no signal extraction and no M3
+  .signals-state.json, .signals.lock   the same for the conversations, which
+                           may take minutes and must not hold up the index
 
 Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_VAULT_DIR             export the vault there; unset = no export
@@ -18,6 +23,13 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_MAX_PRESSURE_LEVEL    macOS memory pressure level allowed (1)
   EIDETIC_MIN_FREE_PCT          free memory percent needed (20)
   EIDETIC_MAX_LOAD_PER_CORE     load average per core allowed, 0 = ignore (4)
+  EIDETIC_VECTOR_INTERVAL       least seconds between two model loads (10800)
+  EIDETIC_VECTOR_MIN_FREE_PCT   free memory percent needed for the model (40)
+  EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45
+  EIDETIC_SIGNAL_DELAY          seconds a conversation waits; answers in
+                                between become one extraction (3600)
+  EIDETIC_SIGNAL_PROBE_URL      asked before any extraction; no answer = wait
+  EIDETIC_SCHEDULER             "hooks" = never load the LaunchAgent
 """
 
 import argparse
@@ -35,17 +47,26 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
 BACKOFF = (300, 900, 3600, 21600)
 LONGEST_STEP = 900
 ACCESS_LIMIT = 5
+NOTE = "note: "              # a last line that status should show
 NO_ACCESS = 77                # EX_NOPERM: only a person can change it, so wait longest
 INTERVAL = 300
 INDEX_MAX_AGE = 6 * 3600     # catch edits made without any hook
 DRIFT_INTERVAL = 6 * 3600    # drift_check.py keeps its own 24 h throttle
 STALE_WARNING = 2 * 3600
+MODEL_SECONDS = 240          # a model run stops taking new work after this
+SIGNAL_SECONDS = 600         # the same for one round of conversations
+SIGNAL_LIMIT = 700           # one conversation
+SIGNAL_WAIT = 1200           # an abandoned request can occupy a model server this long
+STATE, SIGNAL_STATE = ".maintenance-state.json", ".signals-state.json"
+LOCK, SIGNAL_LOCK = ".maintenance.lock", ".signals.lock"
 HELD_LOCK = []               # descriptors a step inherits, see command_run
 
 
@@ -93,9 +114,9 @@ def mtime(path):
 
 # --- state -------------------------------------------------------------------
 
-def load_state(root):
+def load_state(root, name=STATE):
     try:
-        state = json.loads((root / ".maintenance-state.json").read_text(encoding="utf-8"))
+        state = json.loads((root / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(state, dict):
@@ -103,12 +124,12 @@ def load_state(root):
     return {k: v for k, v in state.items() if isinstance(v, dict)}
 
 
-def save_state(root, state):
+def save_state(root, state, name=STATE):
     fd, temporary = tempfile.mkstemp(prefix=".maintenance-state.", dir=root)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=1)
-        os.replace(temporary, root / ".maintenance-state.json")
+        os.replace(temporary, root / name)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -148,15 +169,16 @@ def pressure():
     return 1, free, load
 
 
-def busy_reason():
+def busy_reason(model=False):
     """Why optional work must wait now; empty when it may run."""
     try:
         level, free, load = pressure()
     except Exception as exc:
         return "memory state unreadable ({})".format(type(exc).__name__)
-    if level > number("EIDETIC_MAX_PRESSURE_LEVEL", 1):
+    if level > (1 if model else number("EIDETIC_MAX_PRESSURE_LEVEL", 1)):
         return "memory pressure level {}".format(level)
-    if free < number("EIDETIC_MIN_FREE_PCT", 20):
+    if free < (number("EIDETIC_VECTOR_MIN_FREE_PCT", 40) if model
+               else number("EIDETIC_MIN_FREE_PCT", 20)):
         return "{:.0f}% memory free".format(free)
     limit = number("EIDETIC_MAX_LOAD_PER_CORE", 4)
     if limit and load > limit:
@@ -176,12 +198,15 @@ def _stop_group(process):
             continue
 
 
-def run_command(command, timeout, environment=None):
-    """(return code, last output line). A run that is cut short takes its whole
+def run_command(command, timeout, environment=None, text=None, log=None):
+    """(return code, last output line). `text` goes to stdin, the whole output
+    also to `log`. A run that is cut short takes its whole
     process group with it. The alarm survives exec and ends the step even if
     this runner was killed and can no longer enforce the limit."""
-    with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as given:
+        given.write((text or "").encode("utf-8", "surrogateescape"))
+        given.seek(0)
+        process = subprocess.Popen(command, stdin=given, stdout=output,
                                    stderr=subprocess.STDOUT, start_new_session=True,
                                    pass_fds=tuple(HELD_LOCK),
                                    preexec_fn=lambda: signal.alarm(int(timeout) + 30),
@@ -194,6 +219,11 @@ def run_command(command, timeout, environment=None):
         except BaseException:
             _stop_group(process)
             raise
+        if log is not None:
+            output.seek(0)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with open(log, "ab") as f:
+                f.write(output.read())
         output.seek(max(0, output.seek(0, os.SEEK_END) - 4096))
         lines = output.read().decode("utf-8", "replace").strip().splitlines()
         return code, lines[-1].strip()[:160] if lines else ""
@@ -209,11 +239,73 @@ def index_due(root, record, now):
             or older_than(record, "covers", INDEX_MAX_AGE, now))
 
 
+WAITS = {"EIDETIC_INDEX_LOCK_TIMEOUT": "30", "EIDETIC_RESOURCE_WAIT_SECONDS": "30"}
+
+
+def linked_notes_readable():
+    """Some notes are links into other folders. macOS may block whoever opens
+    them behind a permission window (see vault_reachable)."""
+    if sys.platform != "darwin":
+        return True
+    probe = ("import sys; sys.path.insert(0, sys.argv[1]); import index_impl as i\n"
+             "for p in i.collect_files(sys.argv[2]):\n"
+             "    if i._linked(p): open(p, 'rb').read(1)")
+    return run_command([sys.executable, "-c", probe, str(BIN), os.environ["EIDETIC_MEMORY_SYSTEM"]],
+                       ACCESS_LIMIT * 2, WAITS)[0] == 0
+
+
 def run_index(root):
     # Not through index.sh: the alarm ends one process, so a step must be one.
-    return run_command([sys.executable, str(BIN / "index_impl.py"), "--lexical-only",
-                        str(root / "db" / "index.db")], 300,
-                       {"EIDETIC_INDEX_LOCK_TIMEOUT": "30", "EIDETIC_RESOURCE_WAIT_SECONDS": "30"})
+    readable = linked_notes_readable()
+    code, line = run_command([sys.executable, str(BIN / "index_impl.py"), "--lexical-only",
+                              str(root / "db" / "index.db")], 300,
+                             WAITS if readable else dict(WAITS, EIDETIC_SKIP_LINKED="1"))
+    return code, line if readable or code else NOTE + "linked notes not readable, last version kept"
+
+
+def run_reuse(root):
+    return run_command([sys.executable, str(BIN / "embed.py"), str(root / "db" / "index.db"),
+                        str(root / "db" / "vectors.db"), "--reuse"], 300, WAITS)
+
+
+def semantic_queue(root):
+    """Cards waiting for the semantic checks."""
+    try:
+        conn = sqlite3.connect((root / "db" / "index.db").resolve().as_uri() + "?mode=ro",
+                               uri=True, timeout=2)
+        try:
+            row = conn.execute("SELECT value FROM schema_meta WHERE key = "
+                               "'pending_ingest_paths_v1'").fetchone()
+        finally:
+            conn.close()
+        return len(json.loads(row[0])) if row else 0
+    except (sqlite3.Error, ValueError, TypeError):
+        return 0
+
+
+def model_wanted(root):
+    from evidence import events_enabled
+    gap = vector_gap(root)
+    return bool(gap and gap[1]) or bool(events_enabled() and semantic_queue(root))
+
+
+def quiet_now(now):
+    """Inside EIDETIC_VECTOR_QUIET (local time, may pass midnight)."""
+    match = re.fullmatch(r"(\d\d):(\d\d)-(\d\d):(\d\d)",
+                         os.environ.get("EIDETIC_VECTOR_QUIET", "").strip())
+    if not match:
+        return False
+    a, b, c, d = map(int, match.groups())
+    begin, end = a * 60 + b, c * 60 + d
+    clock = time.localtime(now)
+    minute = clock.tm_hour * 60 + clock.tm_min
+    return begin <= minute < end if begin <= end else minute >= begin or minute < end
+
+
+def run_model(root):
+    return run_command([sys.executable, str(BIN / "model_run.py"), str(root / "db" / "index.db"),
+                        str(root / "db" / "vectors.db"), str(MODEL_SECONDS)], LONGEST_STEP // 2,
+                       dict(WAITS, EIDETIC_COMPUTE_BURST="1"))
 
 
 def run_drift(root):
@@ -256,37 +348,38 @@ def run_vault(target):
                         "--no-polish", "--no-synthesize"], LONGEST_STEP)
 
 
-def attempt(root, state, name, action, on_success=None):
+def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE):
     """Book the try as failed first, so a killed run also waits before the next."""
     record = state.setdefault(name, {})
     started = time.time()
     failures = int(stored(record, "failures")) + 1
-    wait = BACKOFF[min(failures, len(BACKOFF)) - 1]
+    wait = max(least_wait, BACKOFF[min(failures, len(BACKOFF)) - 1])
     record.update(failures=failures, last_try=started, error="interrupted",
                   next_try=started + LONGEST_STEP + wait)
     record.pop("waiting", None)
-    save_state(root, state)
+    save_state(root, state, file)
     try:
         code, line = action()
     except Exception as exc:
         code, line = 1, "{}: {}".format(type(exc).__name__, exc)[:160]
     if code == 0:
-        record.update(failures=0, next_try=0, error="", covers=started, last_ok=time.time())
+        record.update(failures=0, next_try=0, error="", covers=started, last_ok=time.time(),
+                      note=line[len(NOTE):] if line.startswith(NOTE) else "")
         record.update(on_success or {})
     else:
         if code == NO_ACCESS:
             wait = BACKOFF[-1]
         record.update(error="exit {}: {}".format(code, line), next_try=time.time() + wait)
-    save_state(root, state)
+    save_state(root, state, file)
     return code == 0
 
 
-def calm(root, state, name):
-    reason = busy_reason()
+def calm(root, state, name, reason=None, file=STATE):
+    reason = busy_reason() if reason is None else reason
     record = state.setdefault(name, {})
     if reason != record.get("waiting", ""):
         record["waiting"] = reason
-        save_state(root, state)
+        save_state(root, state, file)
     return not reason
 
 
@@ -301,6 +394,11 @@ def run_all(root):
     # pressure too. Everything below waits for a calm moment.
     if ready("index") and index_due(root, state.get("index", {}), time.time()):
         attempt(root, state, "index", lambda: run_index(root))
+
+    # Needs no model either: most edits leave most texts of a note as they were.
+    if (ready("reuse") and (root / "db" / "vectors.db").exists()
+            and stored(state.get("index", {}), "last_ok") > stored(state.get("reuse", {}), "covers")):
+        attempt(root, state, "reuse", lambda: run_reuse(root))
 
     if (ready("drift") and (root / "db" / "index.db").exists()
             and older_than(state.get("drift", {}), "last_ok", DRIFT_INTERVAL, time.time())
@@ -317,32 +415,143 @@ def run_all(root):
         if changed and calm(root, state, "vault"):
             attempt(root, state, "vault", lambda: run_vault(target), {"signature": signature})
 
+    # Counted from the last try, not the last success: a run that fails or is
+    # killed has loaded the model too.
+    if (ready("model") and older_than(state.get("model", {}), "last_try",
+                                      number("EIDETIC_VECTOR_INTERVAL", 10800), time.time())
+            and not quiet_now(time.time()) and model_wanted(root)
+            and calm(root, state, "model", busy_reason(model=True))):
+        if attempt(root, state, "model", lambda: run_model(root)):
+            old_error = root / "embed-last.log"   # doctor.sh reports what it holds
+            if old_error.exists():
+                old_error.write_text("")
+
+
+# --- conversations -----------------------------------------------------------
+
+def gateway_reason():
+    """Why no extraction can be answered now; empty when it can, or when no
+    address is configured. A tunnel can accept a connection with nothing behind
+    it, so only an HTTP answer counts."""
+    url = os.environ.get("EIDETIC_SIGNAL_PROBE_URL", "").strip()
+    if not url:
+        return ""
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=5).close()
+    except urllib.error.HTTPError as exc:
+        return "model server answers {}".format(exc.code) if exc.code >= 500 else ""
+    except (OSError, ValueError) as exc:
+        return "model server not reachable ({})".format(type(exc).__name__)
+    return ""
+
+
+def ripe_marks(queue, now):
+    """Marks old enough, oldest first. The hook sets one per conversation and
+    leaves an existing one alone, so its mtime is the first unread answer."""
+    delay = number("EIDETIC_SIGNAL_DELAY", 3600)
+    found = [(mtime(path) or 0, path) for path in queue.glob("*.mark")]
+    return [path for made, path in sorted(found) if not 0 <= now - made < delay]
+
+
+def signal_environment():
+    """One conversation may cost only a few requests, and an answer may take
+    longer than usual: giving up early leaves the request in the server's queue.
+    No step here may load the embedding model for one line of text."""
+    return {"EIDETIC_SIGNALS_NOW": "1", "EIDETIC_VECTOR_GATE": "off", "EIDETIC_M3_DRAIN_CAP": "1",
+            "EIDETIC_SIGNAL_LOCAL_TIMEOUT": os.environ.get("EIDETIC_SIGNAL_LOCAL_TIMEOUT", "300")}
+
+
+def read_conversation(transcript, project):
+    """0 = read, otherwise the exit code of the failure."""
+    hook = Path("~/.claude/hooks/session-signals.sh").expanduser()
+    return run_command(["/bin/bash", str(hook)], SIGNAL_LIMIT,
+                       dict(signal_environment(), EIDETIC_PROJECT_DIR=project),
+                       json.dumps({"transcript_path": transcript}))[0]
+
+
+def mine_conversation(root, transcript):
+    if os.environ.get("EIDETIC_M3_DRIVER", "").strip().lower() not in ("1", "on", "true", "yes"):
+        return 0
+    return run_command([sys.executable, str(BIN / "m3_hook.py"), transcript], SIGNAL_LIMIT,
+                       signal_environment(), log=root / "events" / "m3_driver.log")[0]
+
+
+def run_conversations(root, marks):
+    """One request at a time for the whole machine; the first failure ends the round."""
+    end, done = time.time() + SIGNAL_SECONDS, 0
+    for mark in marks:
+        if time.time() >= end or (root / ".signals-off").exists():
+            break
+        # Out of the hook's sight: an answer given from now on sets a new mark.
+        work = mark.with_suffix(".work")
+        os.replace(mark, work)
+        transcript, _, project = work.read_text(encoding="utf-8").strip().partition("\n")
+        if not os.path.isfile(transcript):
+            work.unlink()
+            continue
+        code = read_conversation(transcript, project)
+        if code:
+            put_back(work)
+            return code, "extraction failed after {} conversations".format(done)
+        work.unlink()
+        done += 1
+        code = mine_conversation(root, transcript)
+        if code:
+            return code, "M3 failed after {} conversations".format(done)
+    return 0, "{} conversations read".format(done)
+
+
+def put_back(work):
+    """To the end of the queue: one unreadable conversation must not block the rest."""
+    work.touch()
+    os.replace(work, work.with_suffix(".mark"))
+
+
+def run_signals(root):
+    queue = root / "signals-queue"
+    if not queue.is_dir() or (root / ".signals-off").exists() or (root / ".maintenance-off").exists():
+        return
+    for work in queue.glob("*.work"):   # left by a run that was killed
+        put_back(work)
+    state = load_state(root, SIGNAL_STATE)
+    now = time.time()
+    marks = ripe_marks(queue, now)
+    if (marks and may_try(state.get("signals", {}), now)
+            and calm(root, state, "signals", busy_reason() or gateway_reason(), SIGNAL_STATE)):
+        attempt(root, state, "signals", lambda: run_conversations(root, marks),
+                least_wait=SIGNAL_WAIT, file=SIGNAL_STATE)
+
 
 def command_run(root):
     root.mkdir(parents=True, exist_ok=True)
     (root / ".maintenance-heartbeat").touch()
     if (root / ".maintenance-off").exists():
         return 0
-    with open(root / ".maintenance.lock", "a") as lock:
+    # SystemExit lets run_command stop its child before this process ends.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    locked_run(root, LOCK, run_all)
+    locked_run(root, SIGNAL_LOCK, run_signals)
+    return 0
+
+
+def locked_run(root, name, work):
+    with open(root / name, "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return 0
+            return
         # A step holds the lock too: if this process is killed, no second run
         # starts beside the step that is still finishing.
         HELD_LOCK[:] = [lock.fileno()]
-        # SystemExit lets run_command stop its child before this process ends.
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         load_settings(root)
         try:
             os.nice(max(0, 10 - os.nice(0)))
         except OSError:
             pass
         try:
-            run_all(root)
+            work(root)
         finally:
             HELD_LOCK.clear()
-    return 0
 
 
 # --- status ------------------------------------------------------------------
@@ -374,10 +583,25 @@ def vector_gap(root):
     return len(ids[0]), len(ids[0] - ids[1])
 
 
+def is_locked(path):
+    try:
+        with open(path) as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def status(root, now=None):
     """(one line, something needs attention)."""
     now = time.time() if now is None else now
     state = load_state(root)
+    running = is_locked(root / LOCK)
+    signals = load_state(root, SIGNAL_STATE).get("signals")
+    if signals:
+        state["signals"] = signals
     asked = mtime(root / ".maintenance-wanted")
     covers = stored(state.get("index", {}), "covers")
     parts, warn = [], False
@@ -403,13 +627,18 @@ def status(root, now=None):
         parts.append("vault {} old".format(age_text(now - stored(vault, "last_ok"))))
     for name, record in sorted(state.items()):
         failures = int(stored(record, "failures"))
-        if failures:
+        if record.get("error") == "interrupted" and (
+                is_locked(root / SIGNAL_LOCK) if name == "signals" else running):
+            parts.append("{} is running".format(name))
+        elif failures:
             parts.append("{} failed {}x ({}), next try in {}".format(
                 name, failures, record.get("error", ""),
                 age_text(max(0, stored(record, "next_try") - now))))
             warn = warn or failures >= 3
         elif record.get("waiting"):
             parts.append("{} waits: {}".format(name, record["waiting"]))
+        elif record.get("note"):
+            parts.append("{}: {}".format(name, record["note"]))
     return "Eidetic: " + "; ".join(parts), warn
 
 
@@ -443,6 +672,10 @@ def launchctl(*arguments):
 def command_agent(root, install):
     if sys.platform != "darwin" or not real_home():
         print("no LaunchAgent here; hooks start the runner when it is due")
+        return 0
+    load_settings(root)
+    if install and os.environ.get("EIDETIC_SCHEDULER", "").strip().lower() == "hooks":
+        print("EIDETIC_SCHEDULER=hooks: no LaunchAgent, hooks start the runner")
         return 0
     domain, path = "gui/{}".format(os.getuid()), agent_path()
     content = plistlib.dumps(agent_definition(root))

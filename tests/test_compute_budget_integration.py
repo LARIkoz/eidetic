@@ -206,8 +206,8 @@ print("ok")
     def test_interrupted_incremental_preserves_completed_microbatch(self):
         index_path, vector_path = self.vector_fixture()
         with sqlite3.connect(index_path) as conn:
-            conn.executemany("INSERT INTO memory_chunks VALUES(?, 'card', 'name', '', 'body', '', 1)",
-                             [(2,), (3,)])
+            conn.executemany("INSERT INTO memory_chunks VALUES(?, 'card', 'name', '', ?, '', 1)",
+                             [(2, "body 2"), (3, "body 3")])
         with patch.object(embed, "apply_background_policy"), \
              patch.object(embed, "embed_texts", side_effect=[[b"completed"], RuntimeError("interrupted")]):
             with self.assertRaisesRegex(RuntimeError, "interrupted"):

@@ -1428,6 +1428,11 @@ def run_full(conn, files):
         raise
 
 
+def _linked(path):
+    """The note is reached through a link in its own folder or above the store."""
+    return os.path.islink(path) or os.path.islink(os.path.dirname(path))
+
+
 def _unreadable(path):
     """True when the scan could not have seen the path, as opposed to it being
     gone. A background process may lack access to a linked folder; that must
@@ -1461,6 +1466,7 @@ def run_incremental(conn, files, *, defer_semantics=False):
         existing[row[0]] = row[1]
 
     force_backfill = needs_lifecycle_backfill(conn)
+    skip_linked = os.environ.get("EIDETIC_SKIP_LINKED") == "1"
     existing_for_cleanup = dict(existing)
     skip_existing = {} if force_backfill else existing
 
@@ -1475,6 +1481,10 @@ def run_incremental(conn, files, *, defer_semantics=False):
         mtime = file_mtime(filepath)
 
         if filepath in skip_existing and skip_existing[filepath] == mtime:
+            skipped += 1
+            continue
+        if skip_linked and _linked(filepath):
+            # The caller found that opening linked notes hangs or is refused.
             skipped += 1
             continue
 
@@ -1637,6 +1647,13 @@ def maintain_pending(conn, pending, semantic_enabled):
     return pending
 
 
+def maintained_by_runner(db_path):
+    """bin/maintenance_runner.py leaves its heartbeat in the root it looks after.
+    Topic bases have none and keep the bounded worker below."""
+    return os.path.exists(os.path.join(memory_system_from_db(os.path.realpath(db_path)) or "",
+                                       ".maintenance-heartbeat"))
+
+
 def main(*, defer_semantics=True):
     apply_background_policy()
     mode = sys.argv[1] if len(sys.argv) > 1 else "--incremental"
@@ -1693,6 +1710,8 @@ def main(*, defer_semantics=True):
     except (IndexLockBusy, ResourceBudgetBusy) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 75  # EX_TEMPFAIL: never silently claim that a busy request indexed.
+    if mode == "--incremental" and maintained_by_runner(db_path):
+        return 0   # the queue is committed; the runner loads the model once for all of it
     if mode == "--incremental" and defer_semantics and events_enabled():
         # The FTS transaction and lock have finished. Optional maintenance gets
         # a separate bounded process; failure cannot turn FTS success into loss.

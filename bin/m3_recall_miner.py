@@ -404,7 +404,8 @@ def mine_transcript(transcript_path, *, session_id=None, project_slug=""):
                                  task="memory_mining", volume="bounded",
                                  allow_same_family_failover=False,
                                  system=SYSTEM, user=excerpt,
-                                 max_tokens=2000, temperature=0.0, timeout=120)
+                                 max_tokens=2000, temperature=0.0,
+                                 timeout=int(os.environ.get("EIDETIC_SIGNAL_LOCAL_TIMEOUT", "120")))
     except Exception as exc:  # SDK absent / route dead → no candidates, loudly
         meta["error"] = f"sdk:{exc!r}"[:200]
         return [], meta

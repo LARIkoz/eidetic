@@ -455,88 +455,135 @@ def run_full(index_db_path, vector_db_path):
     print(f"Embedded {total} chunks in {elapsed:.1f}s ({total/elapsed:.0f} chunks/s)")
 
 
-def run_incremental(index_db_path, vector_db_path):
+def _wal(path):
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def keep_known_vectors(index_conn, vec_conn):
+    """Bring vectors.db in line with the text index without the model.
+
+    Editing one line of a note gives every chunk of that note a new id, and a
+    full text rebuild renumbers all of them. content_hash() covers exactly the
+    text the model sees, so a vector with the same hash is the right vector for
+    the new id. Everything happens in one transaction: a reader or a killed run
+    sees the old rows or the new ones.
+
+    Returns ({content_hash: [chunk row, ...]} still without a vector, counts).
+    """
+    # Hashes are only comparable within one embedder geometry.
+    comparable = _vector_meta_ok(vec_conn)
+    missing, moves, kept = {}, [], set()
+    vec_conn.execute("BEGIN IMMEDIATE")
+    try:
+        existing, by_hash = {}, {}
+        for chunk_id, path, heading, digest, mtime in vec_conn.execute(
+                "SELECT chunk_id, path, section_heading, content_hash, mtime FROM vectors"):
+            cpu_checkpoint()
+            existing[chunk_id] = (path, heading or "", digest or "", mtime)
+            if comparable and digest:
+                by_hash[digest] = chunk_id
+
+        chunks = 0
+        for chunk_id, path, name, desc, content, heading, mtime in index_conn.execute(
+                "SELECT id, path, name, description, content, section_heading, mtime FROM memory_chunks"):
+            cpu_checkpoint()
+            chunks += 1
+            heading = heading or ""
+            digest = content_hash(name, desc, content, heading)
+            if existing.get(chunk_id) == (path, heading, digest, mtime):
+                kept.add(chunk_id)
+            elif digest in by_hash:
+                moves.append((chunk_id, path, name, heading, digest, mtime, by_hash[digest]))
+            else:
+                missing.setdefault(digest, []).append(
+                    (chunk_id, path, name, heading, mtime, embedding_text(name, desc, content, heading)))
+        if existing and not chunks:
+            # An index that is missing or being rebuilt looks like this too, and
+            # vectors without a chunk are never returned by search.
+            print("The text index is empty; {} vectors kept".format(len(existing)))
+            vec_conn.rollback()
+            return {}, {"kept": len(existing), "moved": 0, "missing": 0}
+
+        # Copy first: a new id may be the old id of another text.
+        vec_conn.execute("DROP TABLE IF EXISTS temp.moved")
+        vec_conn.execute("CREATE TEMP TABLE moved AS SELECT chunk_id, path, name, section_heading, "
+                         "content_hash, embedding, mtime FROM vectors WHERE 0")
+        vec_conn.executemany("INSERT INTO temp.moved SELECT ?, ?, ?, ?, ?, embedding, ? "
+                             "FROM vectors WHERE chunk_id = ?", moves)
+        stale = [(chunk_id,) for chunk_id in existing if chunk_id not in kept]
+        vec_conn.executemany("DELETE FROM vectors WHERE chunk_id = ?", stale)
+        vec_conn.execute("INSERT INTO vectors (chunk_id, path, name, section_heading, content_hash, "
+                         "embedding, mtime) SELECT * FROM temp.moved")
+        rows = vec_conn.execute("SELECT COUNT(*) FROM vectors").fetchone()[0]
+        if rows != len(kept) + len(moves):
+            raise RuntimeError("vector rows do not add up; previous vectors kept")
+        vec_conn.commit()
+    except BaseException:
+        vec_conn.rollback()
+        raise
+    vec_conn.execute("DROP TABLE IF EXISTS temp.moved")
+    return missing, {"kept": len(kept), "moved": len(moves),
+                     "missing": sum(len(rows) for rows in missing.values())}
+
+
+def run_reuse(index_db_path, vector_db_path):
+    """The part of an incremental run that needs no model."""
+    apply_background_policy()
+    index_conn = _wal(index_db_path)
+    vec_conn = init_vector_db(vector_db_path)
+    try:
+        _, counts = keep_known_vectors(index_conn, vec_conn)
+    finally:
+        vec_conn.close()
+        index_conn.close()
+    print("Vectors: {kept} unchanged, {moved} moved to new ids, {missing} to compute".format(**counts))
+
+
+def run_incremental(index_db_path, vector_db_path, keep_going=None):
+    """`keep_going` is asked before every batch; finished batches stay."""
     apply_background_policy()
     index_conn = None
     vec_conn = None
     try:
-        index_conn = sqlite3.connect(index_db_path)
-        index_conn.execute("PRAGMA journal_mode=WAL")
-        index_conn.execute("PRAGMA busy_timeout=5000")
-
+        index_conn = _wal(index_db_path)
         vec_conn = init_vector_db(vector_db_path)
+        missing, counts = keep_known_vectors(index_conn, vec_conn)
+        if not missing:
+            print("Vectors up to date ({} chunks, {} moved)".format(
+                counts["kept"] + counts["moved"], counts["moved"]))
+            return 0
 
-        existing = {}
-        for row in vec_conn.execute("SELECT chunk_id, path, section_heading, content_hash, mtime FROM vectors"):
-            cpu_checkpoint()
-            existing[row[0]] = {
-                "path": row[1],
-                "section_heading": row[2] or "",
-                "content_hash": row[3] or "",
-                "mtime": row[4],
-            }
-
-        rows = index_conn.execute("""
-            SELECT id, path, name, description, content, section_heading, mtime
-            FROM memory_chunks
-        """)
-
-        current_ids = set()
-        to_embed = []
-
-        for chunk_id, path, name, desc, content, heading, mtime in rows:
-            cpu_checkpoint()
-            current_ids.add(chunk_id)
-            digest = content_hash(name, desc, content, heading)
-            prev = existing.get(chunk_id)
-            if (
-                prev is None
-                or prev["path"] != path
-                or prev["section_heading"] != (heading or "")
-                or prev["content_hash"] != digest
-                or prev["mtime"] != mtime
-            ):
-                to_embed.append((chunk_id, path, name, desc, content, heading, mtime))
-
-        deleted = set(existing.keys()) - current_ids
-        if deleted:
-            vec_conn.executemany("DELETE FROM vectors WHERE chunk_id = ?",
-                                [(cid,) for cid in deleted])
-
-        if not to_embed:
-            print(f"Vectors up to date ({len(existing)} chunks, {len(deleted)} deleted)")
-            vec_conn.commit()
-            return
-
-        # Commit each governed microbatch so a short hook deadline makes
-        # durable progress instead of repeatedly discarding an entire 64-row batch.
+        # Commit each governed microbatch so a short deadline makes durable
+        # progress instead of repeatedly discarding an entire 64-row batch.
         policy = settings()
         batch_size = min(64, policy["batch_size"]) if policy["enabled"] else 64
         total = 0
         t0 = time.time()
-
-        for i in range(0, len(to_embed), batch_size):
+        # Similar lengths together: a batch is padded to its longest text.
+        order = sorted(missing, key=lambda digest: len(missing[digest][0][5]))
+        for i in range(0, len(order), batch_size):
+            if keep_going is not None and not keep_going():
+                break
             cpu_checkpoint()
-            batch = to_embed[i:i + batch_size]
-            texts = []
-            for _, path, name, desc, content, heading, mtime in batch:
-                texts.append(embedding_text(name, desc, content, heading))
-
-            blobs = embed_texts(texts)
-
-            for j, (chunk_id, path, name, desc, content, heading, mtime) in enumerate(batch):
-                digest = content_hash(name, desc, content, heading)
-                vec_conn.execute(
-                    """INSERT OR REPLACE INTO vectors
-                       (chunk_id, path, name, section_heading, content_hash, embedding, mtime)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (chunk_id, path, name, heading or "", digest, blobs[j], mtime)
-                )
+            batch = order[i:i + batch_size]
+            blobs = embed_texts([missing[digest][0][5] for digest in batch])
+            for digest, blob in zip(batch, blobs):
+                for chunk_id, path, name, heading, mtime, _ in missing[digest]:
+                    vec_conn.execute(
+                        """INSERT OR REPLACE INTO vectors
+                           (chunk_id, path, name, section_heading, content_hash, embedding, mtime)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (chunk_id, path, name, heading, digest, blob, mtime))
+                    total += 1
             vec_conn.commit()
-            total += len(batch)
 
-        elapsed = time.time() - t0
-        print(f"Embedded {total} new/changed chunks in {elapsed:.1f}s, {len(deleted)} deleted")
+        left = counts["missing"] - total
+        print("Embedded {} new/changed chunks in {:.1f}s, {} moved, {} left".format(
+            total, time.time() - t0, counts["moved"], left))
+        return left
     finally:
         if vec_conn is not None:
             vec_conn.close()
@@ -603,7 +650,7 @@ def _acquire_embed_lock(vector_db):
 def main(argv=None):
     argv = argv or sys.argv
     if len(argv) < 3:
-        print("Usage: embed.py <index.db> <vectors.db> [--full|--search <query>]")
+        print("Usage: embed.py <index.db> <vectors.db> [--full|--reuse|--search <query>]")
         return 1
 
     index_db = argv[1]
@@ -627,6 +674,8 @@ def main(argv=None):
     try:
         if len(argv) > 3 and argv[3] == "--full":
             run_full(index_db, vector_db)
+        elif len(argv) > 3 and argv[3] == "--reuse":
+            run_reuse(index_db, vector_db)
         else:
             run_incremental(index_db, vector_db)
         return 0

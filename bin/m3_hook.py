@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Stop-hook entry for the M3 loop (DARK by default) — v3: two lanes.
+"""Entry for the M3 loop (DARK by default) — v3: two lanes.
 
-Called from hooks/session-signals.sh with the transcript path, ONLY when
+Called by bin/maintenance_runner.py with the transcript path, ONLY when
 EIDETIC_M3_DRIVER=on (and filing additionally requires EIDETIC_M3_AUTOFILE=on
 inside the gate — two independent locks). One bounded line of JSON to stdout
-per run (goes to events/m3_driver.log via the hook's redirect); never raises.
+per run (goes to events/m3_driver.log); never raises.
 
 v3 kind-routing (spec FR-3): `recall` candidates flow into the existing
 consolidation pipeline (m3_producer_driver.drive) unchanged; acquisition kinds
@@ -70,6 +70,16 @@ def _reexec_under_sdk_python():
             return  # exec failed → fall through under the current interpreter
 
 
+def _result(silent, tally, agent):
+    """75 tells the maintenance runner to wait before the next conversation; any
+    other caller keeps getting 0."""
+    if os.environ.get("EIDETIC_SIGNALS_NOW") != "1":
+        return 0
+    agent_tally = (agent or {}).get("tally") or {}
+    failed = silent or any("judge_unavailable" in t or "miner_error" in t for t in (tally, agent_tally))
+    return 75 if failed else 0
+
+
 def main(argv):
     if len(argv) < 2 or not os.path.isfile(argv[1]):
         print(json.dumps({"m3_driver": "skip", "reason": "no_transcript"}))
@@ -94,6 +104,8 @@ def main(argv):
             return 0
         cands, meta = miner.mine_transcript(transcript, project_slug=slug)
         sid = os.path.basename(transcript).rsplit(".", 1)[0]  # = miner's sid
+        # The model did not answer: ask nothing more in this run.
+        silent = str(meta.get("error") or "").startswith(("sdk:", "provider:"))
 
         def _agent_block():
             """FR-4 (spec-m3-agent-lane-plumbing): the agent-lane drain, AFTER
@@ -104,11 +116,15 @@ def main(argv):
             if os.environ.get("EIDETIC_M3_AGENT_LANE", "").strip().lower() \
                     not in ("1", "on", "true", "yes"):
                 return None
+            if silent or "judge_unavailable" in acq_tally:
+                return {"status": "skipped", "reason": "model_silent"}
             try:
                 import m3_agent_lane
                 return m3_agent_lane.drain(transcript, slug, ms)
             except Exception as exc:
                 return {"status": "error", "error": repr(exc)[:200]}
+
+        acq_tally = {}
 
         # FR-8: seen-cache — skip candidates already definitively judged this
         # session BEFORE producer retrieval and the judge.
@@ -127,7 +143,7 @@ def main(argv):
             if agent is not None:
                 out["agent"] = agent
             print(json.dumps(out, ensure_ascii=False))
-            return 0
+            return _result(silent, acq_tally, agent)
 
         recall = [(c, k) for c, k in fresh
                   if (c.get("kind") or miner.KIND_RECALL) == miner.KIND_RECALL]
@@ -145,7 +161,6 @@ def main(argv):
                 cache.record(ms, sid, k, miner.KIND_RECALL, action)
 
         # Acquisition lane — DARK (zero store writes; events/ only).
-        acq_tally = {}
         if acq_cands:
             acq_tally, acq_outcomes = acq.process(
                 transcript, [c for c, _ in acq_cands], memory_system=ms)
@@ -159,6 +174,7 @@ def main(argv):
         if agent is not None:
             out["agent"] = agent
         print(json.dumps(out, ensure_ascii=False))
+        return _result(silent, acq_tally, agent)
     except Exception as exc:  # a Stop hook must never break the session close
         print(json.dumps({"m3_driver": "error", "error": repr(exc)[:200]}))
     return 0
