@@ -480,7 +480,11 @@ def keep_known_vectors(index_conn, vec_conn):
     if not empty:
         if not _vector_meta_ok(vec_conn):
             raise RuntimeError("vectors.db belongs to another embedder; run index.sh --full")
-        if vec_conn.execute("SELECT 1 FROM meta WHERE key = 'model'").fetchone() is None:
+        stamp = dict(vec_conn.execute("SELECT key, value FROM meta"))
+        needed = ["model", "dim", "hash_scheme"]
+        if EMBED_ENGINE == "fastembed" and _fastembed_version():
+            needed.append("fastembed_version")
+        if not all(stamp.get(key) for key in needed):
             raise RuntimeError("vectors.db does not say which embedder built it; run index.sh --full")
     missing, moves, kept = {}, [], set()
     vec_conn.execute("BEGIN IMMEDIATE")

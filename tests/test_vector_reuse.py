@@ -126,11 +126,18 @@ class VectorReuseTest(unittest.TestCase):
     def test_store_of_unknown_origin_is_refused(self):
         self.write_index([(1, "a", "one")])
         self.run_model()
-        with sqlite3.connect(self.vectors) as conn:
-            conn.execute("DELETE FROM meta")
-        conn.close()
-        with self.assertRaises(RuntimeError):
-            embed.run_reuse(self.index, self.vectors)
+        with mock.patch.object(embed, "_fastembed_version", lambda: "0.8.0"), \
+                mock.patch.object(embed, "EMBED_ENGINE", "fastembed"):
+            for missing in ("fastembed_version", "dim", "hash_scheme", "model"):
+                with sqlite3.connect(self.vectors) as conn:
+                    embed._stamp_geometry(conn)
+                conn.close()
+                embed.run_reuse(self.index, self.vectors)
+                with sqlite3.connect(self.vectors) as conn:
+                    conn.execute("DELETE FROM meta WHERE key = ?", (missing,))
+                conn.close()
+                with self.assertRaises(RuntimeError, msg=missing):
+                    embed.run_reuse(self.index, self.vectors)
 
     def test_empty_index_keeps_the_vectors(self):
         self.write_index([(1, "a", "one")])

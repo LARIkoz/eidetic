@@ -493,7 +493,10 @@ def read_conversation(transcript, project, base, end):
     """(exit code, everything read). An extraction sees a few turns, so a busy
     hour needs several; the offset is kept after each one."""
     seen, following = base.with_name(base.name + ".seen"), base.with_name(base.name + ".next")
-    size = os.path.getsize(transcript)
+    try:
+        size = os.path.getsize(transcript)
+    except OSError:
+        return UNREADABLE, False
     start = read_offset(seen)
     if start is None or start > size:
         start = max(0, size - SIGNAL_TAIL)
@@ -534,8 +537,14 @@ def run_conversations(root, marks):
             continue   # an .m3 that went along with its .mark in this round
         work = take(mark)
         transcript, project = (work.read_text(encoding="utf-8").splitlines() + ["", ""])[:2]
-        if not os.path.isfile(transcript):
-            work.unlink()
+        try:
+            os.stat(transcript)
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError) and os.path.isdir(os.path.dirname(transcript)):
+                work.unlink()   # deleted, not just out of reach
+            else:
+                put_back(work, UNREADABLE)
+                failed += 1
             continue
         if mark.suffix == ".mark":
             code, complete = read_conversation(transcript, project, mark.with_suffix(""), end)
@@ -572,9 +581,9 @@ def take(mark):
 def put_back(work, code=0):
     """To the end of the queue: one unreadable conversation must not block the
     rest. Failures of its own are counted as lines behind the two of the mark; a
-    silent model or a killed run is not its fault."""
+    silent model or a killed process (negative, or 128 and more) is not its fault."""
     target = work.with_suffix("")
-    if code and code not in SILENT:
+    if 0 < code < 128 and code not in SILENT:
         with open(work, "a", encoding="utf-8") as f:
             f.write("failed {}\n".format(code))
         if work.read_text(encoding="utf-8").count("\nfailed ") >= SIGNAL_TRIES:

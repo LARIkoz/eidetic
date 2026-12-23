@@ -420,6 +420,27 @@ class SignalsTest(Base):
         self.assertTrue((self.queue / "one.jsonl.mark").exists())
         self.assertFalse((self.queue / "one.jsonl.seen").exists())
 
+    def test_conversation_out_of_reach_stays(self):
+        self.answer("one", age=9000)
+        away = self.home / "away"
+        mark = self.queue / "one.jsonl.mark"
+        mark.write_text("{}\n{}\n".format(away / "one.jsonl", self.home))   # its folder is not there now
+        os.utime(mark, (time.time() - 9000,) * 2)
+        runner.run_signals(self.root)
+        self.assertTrue(mark.exists())
+        away.mkdir()
+        os.replace(self.home / "one.jsonl", away / "one.jsonl")
+        with mock.patch.object(runner.time, "time", lambda now=time.time(): now + 9000):
+            runner.run_signals(self.root)
+        self.assertEqual([name for name, _ in self.read], ["one.jsonl"])
+
+    def test_killed_extractions_are_not_held_against_the_conversation(self):
+        self.answer("one", age=9000)
+        for code in (-9, 137, -15, 143, -9, 137):
+            work = runner.take(self.queue / "one.jsonl.mark")
+            runner.put_back(work, code)
+        self.assertTrue((self.queue / "one.jsonl.mark").exists())
+
     def test_offset_outlives_a_long_outage(self):
         for name in ("waiting", "over"):
             (self.queue / (name + ".jsonl.seen")).write_text("5")
@@ -509,7 +530,19 @@ class SignalsTest(Base):
         self.assertEqual(len(list(spool.iterdir())), 26)
         filed = self.root / "filed"
         self.fake_program("compound.py", "import sys\nopen(%r, 'a').write(sys.stdin.read())\n" % str(filed))
-        self.assertEqual((run(), run()), (0, 0))          # recovery files every one of them
+        damaged = spool / "00-damaged.txt"
+        damaged.symlink_to(self.root / "not there")       # cannot be read: stays, holds up nobody
+        kept = spool / "00-kept.txt"
+        kept.write_text("")
+        fake = self.root / "fakebin"
+        fake.mkdir()
+        (fake / "cat").write_text('#!/bin/bash\ncase "$1" in *00-kept.txt) exit 1;; esac\nexec /bin/cat "$@"\n')
+        (fake / "cat").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(fake) + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual((run(), run()), (0, 0))      # recovery files every other one
+        self.assertTrue(kept.exists())
+        os.replace(kept, self.root / "kept")
+        os.replace(damaged, self.root / "damaged")
         self.assertEqual([filed.read_text().count("old signal %d." % i) for i in range(24)], [1] * 24)
         self.assertEqual(list(spool.iterdir()), [])
         self.fake_program("compound.py", "raise SystemExit(1)\n")

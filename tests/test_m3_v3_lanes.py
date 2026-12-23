@@ -393,6 +393,10 @@ class HookRoutingTest(unittest.TestCase):
                     return plain, m3_hook.main(["m3_hook.py", self.transcript])
         with mock.patch.object(miner, "mine_transcript", side_effect=OSError("disk")):
             self.assertEqual(codes(), (0, 1))
+        cand = dict(VALID_ACQ, session_id="sess-42", project_slug="")
+        with mock.patch.object(miner, "mine_transcript", return_value=([cand], meta)), \
+                mock.patch.object(acq, "_process_one", side_effect=OSError("disk")):
+            self.assertEqual(codes(), (0, 1))
         with mock.patch.object(miner, "mine_transcript", return_value=([], meta)):
             self.assertEqual(codes(), (0, 0))
             with mock.patch.dict(os.environ, {"EIDETIC_M3_AGENT_LANE": "on"}), \

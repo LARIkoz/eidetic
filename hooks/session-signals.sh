@@ -532,14 +532,24 @@ if [ -f "$LOCK_RUNNER" ]; then
             spooled=$(find "$spool_dir" -maxdepth 1 -type f -name "*.txt" 2>/dev/null | sort)
         fi
         if [ -n "$spooled" ]; then
-            spooled=$(printf "%s\n" "$spooled" | sed -n "1,20p")   # oldest first, the rest next time
-            # One stream: spooled signals (oldest first) + this session on stdin.
-            # Spool files are removed ONLY after compound ran under the lock.
-            if { printf "%s\n" "$spooled" | while IFS= read -r f; do cat "$f"; done; cat; } | python3 "$2" "$3" 2>/dev/null; then
-                printf "%s\n" "$spooled" | while IFS= read -r f; do rm -f "$f"; done
-                exit 0
-            fi
-            exit 1
+            # One stream: spooled signals (oldest first, 20 at a time) + this
+            # session on stdin. A file goes only after it was read completely and
+            # compound ran; one that cannot be read stays and holds up nobody.
+            batch=""
+            taken=""
+            count=0
+            while IFS= read -r f; do
+                [ "$count" -lt 20 ] || break
+                part=$(cat "$f" 2>/dev/null) || continue
+                batch="$batch$part
+"
+                taken="$taken$f
+"
+                count=$((count + 1))
+            done <<< "$spooled"
+            { printf "%s" "$batch"; cat; } | python3 "$2" "$3" 2>/dev/null || exit 1
+            printf "%s" "$taken" | while IFS= read -r f; do rm -f "$f"; done
+            exit 0
         fi
         python3 "$2" "$3" 2>/dev/null
     ' _ "$INDEX" "$COMPOUND" "$PROJECT_DIR" "$SPOOL_DIR" || LOCK_RC=$?

@@ -70,22 +70,22 @@ def _reexec_under_sdk_python():
             return  # exec failed → fall through under the current interpreter
 
 
-def _result(silent, tally, agent):
+def _result(silent, agent, *tallies):
     """75 tells the maintenance runner that the model is silent, 1 that this
     conversation failed; any other caller keeps getting 0."""
     if os.environ.get("EIDETIC_SIGNALS_NOW") != "1":
         return 0
-    agent_tally = (agent or {}).get("tally") or {}
-    if (agent or {}).get("status") == "error":
-        return 1
-    failed = silent or any("judge_unavailable" in t or "miner_error" in t for t in (tally, agent_tally))
-    return 75 if failed else 0
+    outcomes = {name for tally in (*tallies, (agent or {}).get("tally") or {}) for name in tally}
+    if silent or outcomes & {"judge_unavailable", "miner_error"}:
+        return 75
+    broken = any(name.lower() == "error" or name.endswith("_failed") for name in outcomes)
+    return 1 if broken or (agent or {}).get("status") == "error" else 0
 
 
 def main(argv):
     if len(argv) < 2 or not os.path.isfile(argv[1]):
         print(json.dumps({"m3_driver": "skip", "reason": "no_transcript"}))
-        return 0
+        return 1 if os.environ.get("EIDETIC_SIGNALS_NOW") == "1" else 0
     if os.environ.get("EIDETIC_M3_DRIVER", "").strip().lower() not in ("1", "on", "true", "yes"):
         print(json.dumps({"m3_driver": "skip", "reason": "dark"}))
         return 0
@@ -145,7 +145,7 @@ def main(argv):
             if agent is not None:
                 out["agent"] = agent
             print(json.dumps(out, ensure_ascii=False))
-            return _result(silent, acq_tally, agent)
+            return _result(silent, agent)
 
         recall = [(c, k) for c, k in fresh
                   if (c.get("kind") or miner.KIND_RECALL) == miner.KIND_RECALL]
@@ -176,7 +176,7 @@ def main(argv):
         if agent is not None:
             out["agent"] = agent
         print(json.dumps(out, ensure_ascii=False))
-        return _result(silent, acq_tally, agent)
+        return _result(silent, agent, tally, acq_tally)
     except Exception as exc:  # a Stop hook must never break the session close
         print(json.dumps({"m3_driver": "error", "error": repr(exc)[:200]}))
         if os.environ.get("EIDETIC_SIGNALS_NOW") == "1":
