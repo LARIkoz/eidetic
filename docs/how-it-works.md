@@ -47,15 +47,23 @@ merges both lists. This step has 30 seconds; after that you get the keyword resu
 
 Every result has a confidence:
 
-| Confidence | When                                                                 |
-| ---------- | -------------------------------------------------------------------- |
-| `high`     | the phrase or all words match, or a very strong match by meaning     |
-| `medium`   | most words match, or a match by meaning that a second check supports |
-| `low`      | everything else                                                      |
+| Confidence | When                                                                             |
+| ---------- | -------------------------------------------------------------------------------- |
+| `high`     | the phrase or all words match, or a very close meaning that the check confirms   |
+| `medium`   | most words match, or a match by meaning that the check confirms                  |
+| `low`      | everything else                                                                  |
 
-Notes written by an agent, stale notes and replaced notes get `medium` at most. If no result reaches `medium`, the answer
-says `No confident results`, and programs see `no_confident_results: true`. The second check exists because the model
-gives similar scores to true matches and to notes that are merely about the same subject.
+Notes written by an agent, stale notes and replaced notes get `medium` at most. The check exists because the model gives
+similar scores to true matches and to notes that are merely close: a second model reads the question together with the
+first five results. It is asked only when words alone carry no result. Without it, two words of the question in the note
+count as a weaker sign. The answer says in plain words how it was found:
+
+- *Found by meaning*, with the sign that supports it. A note about the same subject can still look like an answer, so read
+  it before you rely on it.
+- *Not certain*: notes are close in meaning, but nothing could check them. Up to five are named.
+- *No confident results*: the check says that the closest notes are probably about something else. Up to three are named.
+
+Programs see `no_confident_results: true` in the last two cases, and the field `found_by` tells them apart.
 
 ## Ranking
 

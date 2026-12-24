@@ -2,6 +2,28 @@
 
 All notable changes to Eidetic are documented here.
 
+## v5.16.0 (unreleased)
+
+- *A note found by meaning is no longer called nothing.* A question in another language than the notes shares no word with
+  them. Such hits were mostly suppressed with "No confident results", which reads like "there is nothing". Now the search
+  says in plain words how it found something: by meaning and confirmed by a second check, by meaning but not checked, or
+  nothing certain, with the closest notes named. Programs get the same in `message` and `found_by`.
+- *Words count as words.* When a note was found by words and by meaning, the closeness was taken for the quality of the
+  words, so nearly every such hit counted as sure, also for a question about something that is in no note.
+- *Measured* on 154 questions, half of them Russian, half of them used only for the final count. With the second check a
+  right note counted as found for 77 of 81 questions that have one (before: 72), and something was shown as found for 3 of 40
+  questions about foreign subjects (before: 10). *What this costs:* three questions that were answered before now get
+  their note only among the "closest" ones. And a note about the same subject as the question still often passes for an
+  answer: 14 of 19 such questions (before: 12). Without the second check 64 of 81 count as found, and 14 more show the right
+  note as "not certain".
+- *The second check can run on another machine* (`EIDETIC_CHECK_COMMAND`, off by default), at the lowest priority, one at a
+  time, for five seconds at most. On one computer it runs as before, only when nothing else speaks for a hit.
+- *Fix: where another machine computes the vectors, a search loads no model here.* It still loaded the model of the second
+  check, about 1 GB, when it had found only weak hits.
+- *`EIDETIC_NO_MODEL=1`* forbids every load of a model on a computer, whatever else is set. The doctor says that it is on.
+- *Fix: a doubt about the other machine is checked again by time.* After a failed comparison the questions stayed on words
+  only until the next new note.
+
 ## v5.15.0 (2026-12-24)
 
 - *Vectors from another machine (off by default).* On a computer that is never calm enough for the embedding model,

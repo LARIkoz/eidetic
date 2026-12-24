@@ -49,7 +49,7 @@ Vectors and M1/M2 share one model load in `bin/model_run.py`. That run sets
 batches, because waiting would keep the loaded model in memory. Later work pays the debt.
 With `EIDETIC_VECTOR_COMMAND` the vectors come from another machine (`bin/vector_remote.py`), checked against known ones
 before anything is written, and a search asks it for the vector of its question; the model here is then loaded for M1/M2,
-or after a day without an answer. A search that meets the compute budget answers from the text index.
+or after a day without an answer. `EIDETIC_NO_MODEL` forbids that too (`bin/model_gate.py`). A search that meets the compute budget answers from the text index.
 M1/M2 activation remains opt-in through the user's settings, which the runner reads.
 Neither uses Darwin `taskpolicy -b` (which can starve model file reads). Install and
 update keep one asynchronous Stop hook and preserve unrelated hooks. Timeouts of a

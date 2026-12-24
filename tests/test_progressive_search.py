@@ -271,8 +271,8 @@ class VectorConfidenceTests(unittest.TestCase):
         found, text, shown = self.module._verdict("q", results)
         self.assertEqual((found, len(shown)), ("meaning", 7))
         self.assertIn("a second check confirms it", text)
-        results = [close(str(i)) for i in range(7)]
-        ask(results, ([-3] * 5, ""))
+        results = [close(str(i)) for i in range(5)] + [dict(close(str(i)), snippet="alpha beta") for i in (5, 6)]
+        ask(results, ([-3] * 5, ""), "alpha beta")   # words in the last two do not help
         found, text, shown = self.module._verdict("q", results)
         self.assertEqual((found, len(shown)), ("nothing certain", 3))
         self.assertIn("probably about something else", text)

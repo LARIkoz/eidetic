@@ -147,7 +147,7 @@ database`. Claude can also start this search itself, but do not count on it. In 
 
 When nothing fits well, the search says `No confident results` instead of passing off a weak match as a fact. By default
 it looks for words; with [semantic search](docs/settings.md#semantic-search) it also finds a note by its meaning, and
-one in another language.
+one in another language. It says when a note was found only that way, and when it could not check whether the note fits.
 
 **What it does not do:** it does not sync computers and does not share notes in a team.
 

@@ -91,6 +91,26 @@ empty store starts without this check.
 - `maintenance.sh status` shows which computer did the last run, since when the other one refuses, and how many questions
   it answered in the last 24 hours.
 
+The second check of a search ([confidence](how-it-works.md#search)) can run there as well. It needs a line of its own:
+
+```bash
+EIDETIC_CHECK_COMMAND=ssh -o BatchMode=yes HOST nice python3 eidetic/bin/embed_worker.py
+```
+
+It sends the question and the beginnings of the first five results. Without this line, results found by meaning stay
+unchecked, and the search says so. Settings for the other computer, in the environment of the command:
+
+- `EIDETIC_CHECK_MODEL_DIR`: a folder with the compact build of the model (`onnx/model_quantized.onnx` and the JSON files of
+  `jinaai/jina-reranker-v2-base-multilingual`). It needs 0.9 GB of memory instead of up to 2.8 GB.
+- `EIDETIC_CHECK_MIN_FREE_PCT`: free memory it needs, 25 % by default.
+- `EIDETIC_CHECK_GATE`: a command that says with exit code 0 that the check may run now. It has one second.
+
+### No model on this computer
+
+`EIDETIC_NO_MODEL=1` in `local.env` forbids every load of a model on this computer, whatever else is set and whoever starts
+the program: search, index, background work and semantic checks. Search then works by words, or with the vectors of another
+computer if you named one. `doctor.sh` and `maintenance.sh status` say that the setting is on.
+
 ## Automatic capture
 
 Off by default. With capture on, a background process looks at conversations that have new text, about once an hour and
@@ -179,7 +199,7 @@ If you use semantic search, put `/Users/you/.venvs/eidetic-mlx/bin/python3` in p
 The tools are `memory_search`, `memory_search_detail`, `memory_serendipity` (connections to other projects),
 `memory_health`, `memory_reindex`, `memory_lint` and `export_vault`. There is no tool for writing notes; use
 [`remember.py`](MEMORY-SCHEMA.md#how-notes-are-written). An agent should respect the field `no_confident_results`: when
-it is true, the results are guesses.
+it is true, the results are guesses; `message` says in plain words how sure they are.
 
 Context at session start works only in Claude Code, because it uses Claude Code's hooks. The installer needs the folder
 `~/.claude`; without Claude Code, create it yourself.

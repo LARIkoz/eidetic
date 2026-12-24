@@ -49,8 +49,8 @@ VECTOR_CORROBORATION_MIN = 2
 # The second check: a multilingual cross-encoder reads question and note together and
 # tells an answer from a note that is merely close, which the cosine cannot (nor its
 # distance from the average cosine of the question). Measured 2026-12-24 on 154 questions
-# (half Russian; the limit was chosen on one half): at -1.4 the right note came with 76 of
-# 81 questions that have one, and something was shown for 2 of 40 about foreign subjects
+# (half Russian; the limit was chosen on one half): at -1.4 the right note came with 77 of
+# 81 questions that have one, and something was shown for 3 of 40 about foreign subjects
 # (before: 72 and 10). A note about the same subject as the question still passes often.
 CHECK_CONFIRMS = -1.4
 CHECKED_RESULTS = 5
@@ -500,6 +500,8 @@ def _classify_confidence(result, query_tokens=None):
             reason = "semantic match, confirmed by the second check"
         elif ce_score is not None:
             reason = "semantic match, not confirmed by the second check"
+        elif result.get("beyond_check"):
+            reason = "behind the results of the second check"
         elif (vector_score >= VECTOR_MEDIUM_CONFIDENCE
               and _lexical_corroboration(result, query_tokens) >= VECTOR_CORROBORATION_MIN):
             level = "medium"
@@ -530,7 +532,7 @@ def _second_check(results, query):
     machine computes the vectors. No answer leaves the results unchecked, and the
     output says so.
     """
-    first = [r for r in results if r.get("path")][:CHECKED_RESULTS]
+    first = results[:CHECKED_RESULTS]
     if not any(r.get("vector_score") for r in first) or any(_by_words(r) for r in results):
         return
     texts = [_result_text(r) for r in first]
@@ -559,6 +561,8 @@ def _second_check(results, query):
         return
     for result, score in zip(first, scores):
         result["ce_score"] = round(score, 4)
+    for result in results[len(first):]:   # may not pass by the weaker sign instead
+        result["beyond_check"] = True
 
 
 def _annotate_confidence(results, query=None):
