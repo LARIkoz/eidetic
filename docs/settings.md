@@ -97,11 +97,15 @@ The second check of a search ([confidence](how-it-works.md#search)) can run ther
 EIDETIC_CHECK_COMMAND=ssh -o BatchMode=yes HOST nice python3 eidetic/bin/embed_worker.py
 ```
 
-It sends the question and the beginnings of the first five results. Without this line, results found by meaning stay
-unchecked, and the search says so. Settings for the other computer, in the environment of the command:
+It sends the question and the beginnings of the first five results. The other computer needs the package `fastembed` for
+it, also when it computes the vectors with `mlx`, and the model must already be there: a check ends after five seconds,
+which is too short for a download. Without this line nothing checks the results found by meaning when the vectors come
+from another computer; two words of the question in the note then count as a weaker sign. Settings for the other
+computer, in the environment of the command:
 
 - `EIDETIC_CHECK_MODEL_DIR`: a folder with the compact build of the model (`onnx/model_quantized.onnx` and the JSON files of
-  `jinaai/jina-reranker-v2-base-multilingual`). It needs 0.9 GB of memory instead of up to 2.8 GB.
+  `jinaai/jina-reranker-v2-base-multilingual`). The download is 280 MB instead of 1.1 GB, and a check takes 0.9 GB of memory
+  instead of up to 2.8 GB.
 - `EIDETIC_CHECK_MIN_FREE_PCT`: free memory it needs, 25 % by default.
 - `EIDETIC_CHECK_GATE`: a command that says with exit code 0 that the check may run now. It has one second.
 
@@ -245,6 +249,7 @@ These files stay on your computer:
 | `db/sessions.db`                   | the sessions per project, with the folder                                                  |                                                                |
 | `events/lifecycle/`                | that a file was edited or a command ran, its kind and result; no commands, paths or output | remove the `lifecycle-signals.sh` entries from `settings.json` |
 | `events/question-vectors.log`      | time, seconds and result of each question to the other computer, never its text            |                                                                |
+| `events/question-checks.log`       | the same for the second check of a search                                                |                                                                |
 | `log.md`                           | notes added by `remember.py` or by capture, and updates of Eidetic                         |                                                                |
 
 `python3 ~/.claude/memory-system/bin/usage_stats.py --top 20` shows which notes are found most and which never.

@@ -17,9 +17,11 @@ All notable changes to Eidetic are documented here.
   answer: 14 of 19 such questions (before: 12). Without the second check 64 of 81 count as found, and 14 more show the right
   note as "not certain".
 - *The second check can run on another machine* (`EIDETIC_CHECK_COMMAND`, off by default), at the lowest priority, one at a
-  time, for five seconds at most. On one computer it runs as before, only when nothing else speaks for a hit.
-- *Fix: where another machine computes the vectors, a search loads no model here.* It still loaded the model of the second
-  check, about 1 GB, when it had found only weak hits.
+  time, for five seconds at most. On one computer it runs there, only when nothing else speaks for a hit. That is a little more often than
+  before: a very close hit used to count as sure without it.
+- *Fix: where another machine computes the vectors, a search loads neither the embedder nor the
+  check here.* It still loaded the model of the second
+  check, a file of about 1 GB, when it had found only weak hits.
 - *`EIDETIC_NO_MODEL=1`* forbids every load of a model on a computer, whatever else is set. The doctor says that it is on.
 - *Fix: a doubt about the other machine is checked again by time.* After a failed comparison the questions stayed on words
   only until the next new note.

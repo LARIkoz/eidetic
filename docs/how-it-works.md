@@ -61,7 +61,7 @@ count as a weaker sign. The answer says in plain words how it was found:
 - *Found by meaning*, with the sign that supports it. A note about the same subject can still look like an answer, so read
   it before you rely on it.
 - *Not certain*: notes are close in meaning, but nothing could check them. Up to five are named.
-- *No confident results*: the check says that the closest notes are probably about something else. Up to three are named.
+- *No confident results*: the check says that the closest notes are probably about something else, and up to three are named; or only weak matches of words were found.
 
 Programs see `no_confident_results: true` in the last two cases, and the field `found_by` tells them apart.
 

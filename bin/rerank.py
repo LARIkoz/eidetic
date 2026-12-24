@@ -11,10 +11,9 @@ separate them. Calibration 2026-05-31 over the live corpus (name+section+snippet
 as doc text): 10 true cross-lingual queries scored >= -0.89, 8 plausible-but-
 absent garbage probes scored <= -1.66 — a clean +0.775 gap with no overlap.
 
-Used only to rescue otherwise-suppressed vector hits; it never downgrades a
-result. Lazy + bounded: the model loads only when a query is about to return
-"no confident results" and there is a salvageable candidate. Any failure
-(fastembed/model missing) degrades silently to the prior behaviour.
+The limit in use, how it was measured and when a search asks this model are in
+search_impl.py (CHECK_CONFIRMS, _second_check). A hit it does not confirm stays
+low. Any failure (fastembed or the model missing) leaves the hits unchecked.
 """
 
 import os
