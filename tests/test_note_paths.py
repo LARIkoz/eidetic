@@ -119,6 +119,12 @@ class NotesTest(unittest.TestCase):
         self.assertTrue(evidence.append_event(str(self.cards / "card.md"), "confirmed"))   # a card still is one
         self.assertEqual(self.digest(), self.before)
 
+    def test_notes_do_not_stand_before_a_card_that_takes_a_lesson(self):
+        for i in range(5):
+            (self.notes / ("pump%d.md" % i)).write_text("teal pump teal pump\n")
+        rows = compound.search_fts5(self.index(), "teal pump", limit=3)
+        self.assertEqual([r[0] for r in rows], [str(self.cards / "card.md")])
+
     def test_notes_change_no_card_and_no_start_of_a_chat(self):
         conn = self.index()
         self.assertEqual(conn.execute("SELECT status FROM memory_chunks WHERE name = 'card'").fetchone()[0], "current")

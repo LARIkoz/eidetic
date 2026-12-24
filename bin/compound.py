@@ -107,7 +107,7 @@ def _keyword_paths(conn, word, limit=200, scope_root=None):
             SELECT DISTINCT c.path
             FROM memory_fts
             JOIN memory_chunks c ON memory_fts.rowid = c.id
-            WHERE memory_fts MATCH ? AND NOT {HISTORY_CHUNK_SQL}{scope_sql}
+            WHERE memory_fts MATCH ? AND IFNULL(c.source, '') != 'note-folder' AND NOT {HISTORY_CHUNK_SQL}{scope_sql}
             ORDER BY c.path
             LIMIT ?
         """, params).fetchall()
@@ -173,7 +173,7 @@ def search_fts5(conn, query, limit=3, scope_root=None):
                        memory_fts.rank AS fts_rank
                 FROM memory_fts
                 JOIN memory_chunks c ON memory_fts.rowid = c.id
-                WHERE memory_fts MATCH ? AND NOT {HISTORY_CHUNK_SQL}{scope_sql}
+                WHERE memory_fts MATCH ? AND IFNULL(c.source, '') != 'note-folder' AND NOT {HISTORY_CHUNK_SQL}{scope_sql}
                 ORDER BY memory_fts.rank
                 LIMIT ?
             """, params).fetchall()
