@@ -209,6 +209,35 @@ class NotesTest(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
         self.assertEqual([p.name for p in (self.root / "db").glob("*.tmp.db*")], [])
 
+    def test_a_full_run_gives_up_beside_an_endless_writer(self):
+        conn = self.index()
+        before = conn.execute("SELECT path, content FROM memory_chunks ORDER BY id").fetchall()
+        path = conn.execute("PRAGMA database_list").fetchone()[2]
+        conn.close()
+        writer = sqlite3.connect(path, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("BEGIN IMMEDIATE")
+        with mock.patch.object(index_impl, "COPY_WAIT_SECONDS", 0.2), self.assertRaises(index_impl.IndexLockBusy):
+            self.index(full=True)
+        writer.execute("ROLLBACK")
+        self.assertEqual(writer.execute("SELECT path, content FROM memory_chunks ORDER BY id").fetchall(), before)
+        self.assertEqual([n for n in os.listdir(os.path.dirname(path)) if ".tmp.db" in n], [])
+        self.assertGreater(len(self.rows(self.index(full=True), self.list)), 0)
+
+    def test_a_full_run_repairs_a_damaged_list_of_files(self):
+        conn = self.index()
+        path = conn.execute("PRAGMA database_list").fetchone()[2]
+        page, size = [conn.execute(q).fetchone()[0] for q in
+                      ("SELECT rootpage FROM sqlite_master WHERE name = 'index_meta'", "PRAGMA page_size")]
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.close()
+        with open(path, "r+b") as f:
+            f.seek((page - 1) * size)
+            f.write(b"\xa5" * size)
+        conn = self.index(full=True)
+        self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        self.assertEqual(len(self.rows(conn, self.list)), 5)
+
     def test_what_cannot_be_reached_stays_in_the_index(self):
         self.index().close()
         away = self.home / "bot-away"

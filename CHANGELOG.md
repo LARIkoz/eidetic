@@ -20,7 +20,8 @@ All notable changes to Eidetic are documented here.
   hourly run already did.
 
 - *Fix: a full rebuild could damage the index* when another program still had the old file open. It writes into the
-  existing file in one transaction now.
+  existing file in one transaction now. When another program keeps writing for 30 seconds, the rebuild stops with a message
+  and the old index stays as it was.
 - *The model has a load limit of its own* (`EIDETIC_VECTOR_MAX_LOAD_PER_CORE`, 1 per core). It used the limit of the other
   background work, so a computer that ignores the load for the text index would have loaded the model at any load as well. The
   doctor names the limits. A machine that computes vectors for another one keeps `EIDETIC_MAX_LOAD_PER_CORE`.

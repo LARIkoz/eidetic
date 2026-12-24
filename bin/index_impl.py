@@ -186,6 +186,9 @@ EXCLUDE_FILES = {"MEMORY.md", "BACKLOG.md"}
 DERIVED_COLUMNS = MEMORY_CHUNK_MIGRATIONS
 
 
+COPY_WAIT_SECONDS = 30   # a full rebuild waits this long for a program that writes outside the index lock
+
+
 class IndexLockBusy(TimeoutError):
     """An indexing request did not acquire its database lock before its deadline."""
 
@@ -1516,7 +1519,13 @@ def run_full(conn, files):
         tmp_conn.commit()
         # Not os.replace(): a program that still has the old file open leaves its -wal beside
         # the new one, and SQLite would mix the two into a damaged database.
-        tmp_conn.backup(conn)
+        # Python repeats a busy copy (status 5 or 6) without an end; past the limit the old index stays as it was.
+        deadline = time.monotonic() + COPY_WAIT_SECONDS
+        def give_up(status, _remaining, _total):
+            if status in (5, 6) and time.monotonic() >= deadline:
+                raise IndexLockBusy(f"another program kept writing to {db_path} for {COPY_WAIT_SECONDS}s; "
+                                    "the old index is unchanged; run --full again")
+        tmp_conn.backup(conn, progress=give_up)
         tmp_conn.close()
         conn.close()
         os.remove(tmp_path)
@@ -1588,7 +1597,15 @@ def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
 
     kept = set()
     marked = _note_rows(conn)
-    for (path,) in conn.execute("SELECT path FROM index_meta").fetchall():
+    try:
+        old_paths = conn.execute("SELECT path FROM index_meta").fetchall()
+    except sqlite3.DatabaseError as exc:
+        if isinstance(exc, sqlite3.OperationalError):
+            raise
+        # Damaged, and a full run is how it gets repaired: everything that can be read is in the new one.
+        print(f"WARN: the old index is damaged ({exc}); rows of files that cannot be read now are not kept", file=sys.stderr)
+        return kept
+    for (path,) in old_paths:
         if path in have:
             continue
         if path in listed:
