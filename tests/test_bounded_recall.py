@@ -301,7 +301,7 @@ while not pathlib.Path(sys.argv[2]).exists(): time.sleep(.01)
             self.assertEqual(result.returncode, 0, result.stderr)
             payload = json.loads(result.stdout)
             self.assertEqual(payload["no_confident_results"], not confident)
-            self.assertEqual("deferred" in payload["degraded_reason"], not confident)
+            self.assertIn("deferred", payload["degraded_reason"])
         # the cheap search is still charged: the debt has not become smaller
         self.assertGreaterEqual(budget._load_state(root)["cpu_deadline"], state["cpu_deadline"])
 

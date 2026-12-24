@@ -253,6 +253,7 @@ class ScheduleTest(unittest.TestCase):
         (self.root / "db/index.db").touch()
         self.result = (75, "busy")
         self.assertEqual(self.at(9), ["remote"])
+        (self.root / "db/vectors.db").touch()                  # one that was never finished is as good as none
         self.assertEqual(self.at(34), ["remote", "model"])     # no store after a day: the model here makes one
         self.assertIn("All texts are without", runner.concerns(self.root, self.now + 34 * 3600)[0][1])
         del os.environ["EIDETIC_VECTOR_COMMAND"]               # search by words only is no fault

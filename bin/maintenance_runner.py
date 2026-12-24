@@ -10,6 +10,7 @@ model. Conversations wait in `signals-queue/` and are read one at a time.
 Files in the memory-system root:
   .maintenance-wanted      mark; its mtime is "work was last asked for"
   .maintenance-off         off switch; nothing runs while it exists
+  .maintenance-on          its mtime is "last switched on again"
   .maintenance-heartbeat   mtime of the last scheduler start
   .maintenance-state.json  per step: last success, failures in a row, next try
   .maintenance.lock        held for a whole run
@@ -761,9 +762,10 @@ def vector_gap(root):
 
 def texts_waiting(root):
     """Like vector_gap(), but where another machine computes them, a store that is
-    not there yet lacks every text. Elsewhere it means search by words only."""
+    not there yet or cannot be read lacks every text: the next run makes one or says
+    why it cannot. Elsewhere it means search by words only."""
     gap = vector_gap(root)
-    if gap is None and remote_command() and not (root / "db" / "vectors.db").exists() and (root / "db" / "index.db").exists():
+    if gap is None and remote_command() and (root / "db" / "index.db").exists():
         return REMOTE_MOST + 1
     return gap[1] if gap else 0
 
@@ -839,8 +841,9 @@ def status(root, now=None):
     return "Eidetic: " + "; ".join(parts), warn
 
 
-def last_capture(root):
-    """(time of the last extraction that found something, answers without any since then)"""
+def last_capture(root, since=0):
+    """(time of the last extraction that found something, answers without any since then
+    and since `since`)"""
     empty = 0
     try:
         with open(root / "events" / "session-signals.log", "rb") as f:
@@ -851,9 +854,10 @@ def last_capture(root):
     for line in reversed(lines):
         match = re.match(r"(\S+Z) route=\S+ lines=(\d+)$", line)
         if match and " route=none " not in line and " route=skipped" not in line:
+            when = calendar.timegm(time.strptime(match[1], "%Y-%m-%dT%H:%M:%SZ"))
             if int(match[2]):
-                return calendar.timegm(time.strptime(match[1], "%Y-%m-%dT%H:%M:%SZ")), empty
-            empty += 1
+                return when, empty
+            empty += when >= since
     return 0, empty
 
 
@@ -880,9 +884,11 @@ def concerns(root, now=None):
         found.append(("note", "Automatic capture is off ({}): conversations give no lessons.".format(
             " and ".join(why) + " is there" if why else "it was not switched on")))
         return found
-    last, empty = last_capture(root)
-    # Switched on a moment ago is not a day without a result.
+    # Switched on a moment ago is not a day without a result, nor is a pause.
     since = stored(state.get("texts", {}), "capture_since")
+    if since:
+        since = max(since, mtime(root / ".maintenance-on") or 0)
+    last, empty = last_capture(root, since)
     begin = max(last, since)
     if since and now - begin > TOO_LONG:
         waiting = len(list((root / "signals-queue").glob("*.m*")))
@@ -1028,6 +1034,7 @@ def main(argv=None):
         return 0
     if command == "on":
         if (root / ".maintenance-off").exists():
+            (root / ".maintenance-on").touch()
             (root / ".maintenance-off").unlink()
         (root / ".maintenance-wanted").touch()
         print("Eidetic maintenance is on; the next run catches up.")

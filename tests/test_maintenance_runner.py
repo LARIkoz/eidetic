@@ -366,6 +366,18 @@ class ConcernsTest(Base):
         (self.root / ".signals-off").touch()
         self.assertEqual(self.said(), [("note", "Automatic capture is off (.signa")])
 
+    def test_a_pause_is_not_time_without_a_lesson(self):
+        os.environ["EIDETIC_SIGNALS"] = "on"
+        with mock.patch.object(runner.time, "time", lambda: self.now - 90 * 3600):
+            runner.note_waiting(self.root, self.state())
+        self.log((80, "route=local lines=0"))
+        self.assertEqual(self.said(), [("warn", "Automatic capture is on, but has")])
+        with mock.patch("builtins.print"):
+            runner.main(["off"])
+            runner.main(["on"])
+        self.assertEqual(self.said(), [])
+        self.assertEqual(self.said(25), [("note", "Automatic capture is on, but the")])   # the old answer is not counted
+
     def test_capture_switched_on_a_moment_ago(self):
         (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\n")
         (self.root / "signals-queue").mkdir()
