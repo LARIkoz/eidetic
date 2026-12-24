@@ -1050,6 +1050,9 @@ def _enriched_results(db_path, query, limit, type_filter):
     return _run_query(db_path, query, limit, type_filter)
 
 
+_compute_busy = False  # set at start when the shared CPU debt outlasts the wait
+
+
 def _bounded_results(db_path, query, limit, type_filter):
     """Always retain a model-free answer before attempting optional enrichment."""
     from bounded_worker import run, timeout_seconds
@@ -1057,6 +1060,8 @@ def _bounded_results(db_path, query, limit, type_filter):
     # A confident exact lexical answer needs no model or subprocess at all.
     if not any(ord(c) > 127 for c in query) and not _needs_vector(native, limit):
         return native, ""
+    if _compute_busy:
+        return native, "semantic search deferred, this machine is still paying for earlier work"
     request = json.dumps([db_path, query, limit, type_filter])
     timeout = timeout_seconds("EIDETIC_SEARCH_TIMEOUT", 30)
     environment = dict(os.environ, EIDETIC_RESOURCE_WAIT_SECONDS=str(min(timeout, 30)))
@@ -1362,9 +1367,8 @@ if __name__ == "__main__":
         try:
             try:
                 cpu_admission()
-            except ResourceBudgetBusy as exc:
-                print(f"ERROR: {exc}; retry recall later", file=sys.stderr)
-                sys.exit(75)
+            except ResourceBudgetBusy:
+                _compute_busy = True  # a text search is cheap and its CPU is still charged below
             main()
         finally:
             try:

@@ -1,8 +1,14 @@
 """Idempotent registration of bounded maintenance, shared by install/update."""
 
+import json
 import os
 import re
 import shlex
+import shutil
+import sys
+import tempfile
+
+SCRIPTS = ("smart-memory-inject.sh", "session-signals.sh", "semantic-maintenance.sh", "lifecycle-signals.sh")
 
 CAPTURE_NOTICE = """
    Automatic capture is OFF. Eidetic no longer reads your conversations for decisions,
@@ -45,7 +51,7 @@ def capture_notice(settings, memory_system=""):
     return CAPTURE_NOTICE.format(shlex.quote(os.path.join(root, "bin", "maintenance.sh")))
 
 
-def _owned_command(command, memory_system):
+def _owned_command(command, memory_system, scripts=("semantic-maintenance.sh",)):
     """Recognize executable positions, never incidental text or foreign paths."""
     try:
         words = shlex.split(command)
@@ -66,10 +72,10 @@ def _owned_command(command, memory_system):
     if not words:
         return False, []
     expanded = [os.path.expanduser(os.path.expandvars(w)) for w in words]
-    hook = os.path.expanduser("~/.claude/hooks/semantic-maintenance.sh")
-    if expanded[0] == hook:
+    owned = {os.path.expanduser("~/.claude/hooks/" + name) for name in scripts}
+    if expanded[0] in owned:
         return True, overrides
-    if expanded[0] in ("bash", "/bin/bash") and len(expanded) > 1 and expanded[1] == hook:
+    if expanded[0] in ("bash", "/bin/bash") and len(expanded) > 1 and expanded[1] in owned:
         return True, overrides
     roots = {os.path.expanduser("~/.claude/memory-system"),
              os.path.abspath(os.path.expanduser(memory_system)) if memory_system else ""}
@@ -115,3 +121,62 @@ def ensure_maintenance_hook(settings, memory_system=""):
     notice = capture_notice(settings, memory_system)
     if notice:
         print(notice)
+
+
+def remove_hooks(settings, memory_system=""):
+    """Take out the hook entries install and update made, and nothing else. Returns their number."""
+    removed = 0
+    events = settings.get("hooks")
+    if not isinstance(events, dict):
+        return 0
+    for event in list(events):
+        if not isinstance(events[event], list):
+            continue
+        before, entries = removed, []
+        for entry in events[event]:
+            hooks = entry.get("hooks") if isinstance(entry, dict) else None
+            if isinstance(hooks, list):
+                kept = [h for h in hooks if not (isinstance(h, dict) and
+                        _owned_command(str(h.get("command", "")), memory_system, SCRIPTS)[0])]
+                if len(kept) != len(hooks):
+                    removed += len(hooks) - len(kept)
+                    if not kept:
+                        continue
+                    entry = dict(entry, hooks=kept)
+            entries.append(entry)
+        if removed != before:
+            events[event] = entries
+            if not entries:
+                del events[event]
+    if removed and not events:
+        del settings["hooks"]
+    return removed
+
+
+def rollback_settings(memory_system):
+    """Write settings.json without our entries. Prints the scripts that a command of
+    the user's own still names; those must stay on disk."""
+    path = os.path.realpath(os.path.expanduser("~/.claude/settings.json"))
+    try:
+        with open(path, encoding="utf-8") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        return
+    if not isinstance(settings, dict):
+        raise ValueError("settings.json is not an object")
+    if remove_hooks(settings, memory_system):
+        shutil.copy2(path, path + ".before-rollback")
+        fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix="settings.json.tmp.")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(settings, f, indent=2, ensure_ascii=False)
+        shutil.copymode(path, temporary)
+        os.replace(temporary, path)
+    left = json.dumps(settings, ensure_ascii=False)
+    print("\n".join(name for name in SCRIPTS if "hooks/" + name in left))
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["rollback"]:
+    try:
+        rollback_settings(sys.argv[2])
+    except (OSError, ValueError) as exc:
+        sys.exit("settings.json cannot be read or written: {}".format(exc))

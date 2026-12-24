@@ -15,6 +15,13 @@ All notable changes to Eidetic are documented here.
   waited for a vector for more than a day, and when automatic capture is on but has found nothing for more than a day.
   Capture that is off is a note, not a fault. A session start shows the last two as well.
 - `EIDETIC_VECTOR_QUIET` takes several ranges, separated by commas.
+- *Fix: `rollback.sh` leaves cleanly.* It takes only the entries of Eidetic out of `settings.json` and keeps every other
+  change, whether or not a copy from before the install exists. Until now it put the copy back, which after a second
+  install held the hooks of Eidetic itself while their scripts were gone. A settings file it cannot read stops it
+  before anything is changed.
+- *Fix: search by words always answers.* Right after heavy work (a first index with vectors, for example) a search could
+  end with "work deferred" and no result at all. Now it answers from the text index and says that the search by meaning
+  was left out.
 
 ## v5.14.0 (2026-12-24)
 

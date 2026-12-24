@@ -289,6 +289,22 @@ while not pathlib.Path(sys.argv[2]).exists(): time.sleep(.01)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(json.loads(result.stdout)["no_confident_results"])
 
+    def test_search_cli_answers_from_words_right_after_heavy_work(self):
+        root = budget._root()
+        root.mkdir(exist_ok=True)
+        state = budget._load_state(root)
+        state["cpu_deadline"] = budget.monotonic() + 600
+        budget._save_state(root, state)
+        for query, confident in (("releasewatch", True), ("nonexistentzebra", False), ("релиз", False)):
+            result = subprocess.run([sys.executable, str(BIN / "search_impl.py"), self.db, query, "--json-object"],
+                                    env=dict(os.environ), capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["no_confident_results"], not confident)
+            self.assertEqual("deferred" in payload["degraded_reason"], not confident)
+        # the cheap search is still charged: the debt has not become smaller
+        self.assertGreaterEqual(budget._load_state(root)["cpu_deadline"], state["cpu_deadline"])
+
     def test_fts_cli_commits_before_separate_semantic_process_and_preserves_queue(self):
         observed = []
         def worker(cmd, **kwargs):

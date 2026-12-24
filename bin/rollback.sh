@@ -1,30 +1,35 @@
 #!/bin/bash
-# AI Memory System v1 — Emergency Rollback
-# Restores pre-memory-system state in < 5 seconds
-set -e
+# Eidetic — take the memory system out of Claude Code. Notes, database and programs stay.
+# Only our own hook entries leave settings.json: the copy made at install time may be older
+# than other changes to that file, and after a second install it holds our hooks itself.
+set -euo pipefail
+BIN="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$BIN")"
 
-echo "Rolling back memory system..."
+echo "Taking Eidetic out of Claude Code..."
 
-# Only restore settings.json (contains hook registrations)
-if [ -f ~/.claude/settings.json.pre-memory-system ]; then
-    cp ~/.claude/settings.json.pre-memory-system ~/.claude/settings.json
-    echo "  Restored settings.json (removes hook registrations)"
-else
-    echo "  WARNING: No settings.json backup. Remove hook entries manually."
+# The entries first: a hook entry without its script would fail in every session.
+if ! STILL_USED=$(python3 "$BIN/maintenance_hooks.py" rollback "$ROOT"); then
+    echo "NOTHING CHANGED. Repair ~/.claude/settings.json and run this again." >&2
+    exit 1
 fi
+echo "  Hook entries are out of settings.json (copy, if it changed: settings.json.before-rollback)"
 
-# Stop the maintenance runner before its hooks go
-bash ~/.claude/memory-system/bin/maintenance.sh remove-agent 2>/dev/null || true
+bash "$BIN/maintenance.sh" remove-agent 2>/dev/null || true
 
-# Remove memory-system hooks only (not other hooks' backups)
-rm -f ~/.claude/hooks/smart-memory-inject.sh
-rm -f ~/.claude/hooks/session-signals.sh
-rm -f ~/.claude/hooks/semantic-maintenance.sh
+for f in smart-memory-inject.sh session-signals.sh semantic-maintenance.sh lifecycle-signals.sh; do
+    if printf '%s\n' "$STILL_USED" | grep -qx "$f"; then
+        echo "  Kept ~/.claude/hooks/$f: a command of your own in settings.json still names it"
+    else
+        rm -f "$HOME/.claude/hooks/$f"
+    fi
+done
+rm -f "$HOME/.claude/rules/memory-context.md"
 
-# Remove auto-generated context
-rm -f ~/.claude/rules/memory-context.md
-
+if crontab -l 2>/dev/null | grep -q "memory-system/bin/export-vault.sh"; then
+    echo "  Your crontab still has the daily vault export; take the line out with: crontab -e"
+fi
 echo ""
-echo "DONE. Memory system deactivated."
-echo "Infra stays at ~/.claude/memory-system/ (harmless). Delete manually if wanted."
-echo "Restart Claude Code session to take effect."
+echo "DONE. Eidetic is switched off."
+echo "Notes, database and programs stay in $ROOT. Install again at any time."
+echo "Restart Claude Code to take effect."
