@@ -23,6 +23,8 @@ import sqlite3
 import sys
 from collections import Counter
 
+import project_names
+
 def default_memory_system():
     installed_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     if os.path.exists(os.path.join(installed_root, ".installed.json")):
@@ -153,13 +155,8 @@ def main():
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA busy_timeout=5000")
 
-    cwd = os.getcwd()
-    project = None
-    sanitized_cwd = "-" + cwd.replace("/", "-").lstrip("-")
-    for row in conn.execute("SELECT DISTINCT project FROM memory_chunks WHERE project IS NOT NULL"):
-        if sanitized_cwd.endswith(row[0]) or row[0].endswith(cwd.split("/")[-1]):
-            project = row[0]
-            break
+    known = {row[0] for row in conn.execute("SELECT DISTINCT project FROM memory_chunks WHERE project IS NOT NULL")}
+    project = next((name for name in project_names.names(os.getcwd()) if name in known), None)
 
     surprises = find_serendipity(conn, query, current_project=project)
 

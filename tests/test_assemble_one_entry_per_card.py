@@ -19,7 +19,7 @@ import assemble_context as ac  # noqa: E402
 import index_impl  # noqa: E402
 
 PROJECT = "tmp-eidetic-one"
-CWD = "/tmp/eidetic/one"  # detect_project_slug -> 'tmp-eidetic-one'
+CWD = "/tmp/eidetic/one"
 MEM = "/tmp/eidetic-one/memory"
 
 

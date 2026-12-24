@@ -45,39 +45,6 @@ DB="$MEMORY_SYSTEM/db/index.db"
 RULES_FILE="$HOME/.claude/rules/memory-context.md"
 SEARCH="$MEMORY_SYSTEM/bin/search.sh"
 
-find_project_memory_fallback() {
-    local sanitized project_dir project_name candidate suffix
-    sanitized="$(pwd)"
-    sanitized="${sanitized%/}"
-    sanitized="${sanitized//\//-}"
-    sanitized="${sanitized#-}"
-
-    for project_dir in "$HOME"/.claude/projects/*; do
-        [ -d "$project_dir" ] || continue
-        project_name="$(basename "$project_dir")"
-        candidate="$project_dir/memory/MEMORY.md"
-        [ -f "$candidate" ] || continue
-        if [ "$project_name" = "$sanitized" ] || [ "$project_name" = "-$sanitized" ]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    for project_dir in "$HOME"/.claude/projects/*; do
-        [ -d "$project_dir" ] || continue
-        project_name="$(basename "$project_dir")"
-        candidate="$project_dir/memory/MEMORY.md"
-        [ -f "$candidate" ] || continue
-        suffix="${project_name#-}"
-        if [ "${#suffix}" -gt 10 ] && [[ "$sanitized" = *"$suffix" ]]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-
-    return 1
-}
-
 # Text index, drift check and vectors belong to bin/maintenance_runner.py. Ask
 # for a run (the Stop hook does the same) and go on with the last good index.
 if [ -f "$HOME/.claude/hooks/semantic-maintenance.sh" ]; then
@@ -91,7 +58,7 @@ if [ ! -f "$DB" ] || [ ! -f "$SEARCH" ]; then
         echo "⚠️  Eidetic index is missing; using the last good context"
         exit 0
     fi
-    fallback_memory="$(find_project_memory_fallback || true)"
+    fallback_memory="$(python3 "$MEMORY_SYSTEM/bin/project_names.py" memory-md "$(pwd)" 2>/dev/null || true)"
     if [ -n "$fallback_memory" ]; then
         mkdir -p "$(dirname "$RULES_FILE")"
         if fallback_tmp="$(mktemp "$RULES_FILE.XXXXXX")" && head -200 "$fallback_memory" > "$fallback_tmp"; then

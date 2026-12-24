@@ -191,6 +191,8 @@ def status_weight(status, superseded_by=""):
     return STATUS_WEIGHTS.get(normalized, 1.0)
 
 
+import project_names
+
 # STEP 1B confidence lifecycle (pure algebra; import-safe, Phase-A dark).
 try:
     import confidence as _conf_mod
@@ -293,18 +295,6 @@ def fetch_drift_diagnostics(db_path, limit=8):
     return text, len(text)
 
 
-def detect_project_slug(cwd):
-    """Extract project slug from CWD to match against indexed project field."""
-    cwd = cwd.rstrip("/")
-    sanitized = cwd.replace("/", "-").lstrip("-")
-    return sanitized
-
-
-def _escape_like(s):
-    """Escape SQL LIKE wildcards in a string."""
-    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _match_cluster(name, desc):
     """Match a feedback rule name+desc against cluster patterns. Returns cluster id or None."""
     text = f"{name} {desc}".lower()
@@ -324,7 +314,7 @@ def _format_cluster(cluster_def, member_names):
     return "".join(lines)
 
 
-def fetch_feedback(conn, budget_chars, current_slug=""):
+def fetch_feedback(conn, budget_chars, own=()):
     """Fetch ALL feedback memories with v1.3 smart compression.
 
     P3: never invisible. Three compression strategies:
@@ -356,7 +346,7 @@ def fetch_feedback(conn, budget_chars, current_slug=""):
         # conf_w is identity when the Phase-A flag is off ⇒ byte-identical to pre-1B.
         w = compound_weight(evidence, source, lv, status=status, superseded_by=superseded_by,
                             type_=ctype, card_kind=card_kind, confidence=confidence)
-        if current_slug and project and current_slug not in (project or ""):
+        if own and project and project not in own:
             w *= 0.3
         display_name = name or os.path.basename(path).replace(".md", "")
         display_desc = desc or (content[:150].replace("\n", " ").strip() if content else "")
@@ -444,15 +434,15 @@ def _lead_chunk_sql(where):
         GROUP BY c.path"""
 
 
-def fetch_project(conn, cwd, budget_chars, drift_map=None):
-    """Fetch project-relevant memories by matching project slug."""
-    slug = detect_project_slug(cwd)
+def fetch_project(conn, cwd, budget_chars, drift_map=None, own=None):
+    """The notes of the project `cwd` belongs to (`own`: its names, if already known)."""
+    own = project_names.names(cwd) if own is None else own
     drift_map = drift_map or {}
 
     # One entry per card (its lead chunk): listing a card once per section let a
     # single long card fill the whole block (2026-11-19: 5 sections of one card).
     # Outside the f-string: Python before 3.12 allows no backslash inside one.
-    lead_chunks = _lead_chunk_sql("c.project LIKE ? ESCAPE '\\' AND c.type != 'feedback'")
+    lead_chunks = _lead_chunk_sql("c.project IN ({}) AND c.type != 'feedback'".format(",".join("?" * len(own))))
     rows = conn.execute(f"""
         WITH pick AS ({lead_chunks})
         SELECT c.path, c.name, c.description, c.section_heading, c.content,
@@ -463,7 +453,7 @@ def fetch_project(conn, cwd, budget_chars, drift_map=None):
         LEFT JOIN memory_fts ON memory_fts.rowid = c.id
         ORDER BY c.mtime DESC, c.path
         LIMIT 50
-    """, (f"%{_escape_like(slug[-60:])}%",)).fetchall()
+    """, own).fetchall()
 
     chunks = []
     seen = set()
@@ -502,7 +492,7 @@ def fetch_project(conn, cwd, budget_chars, drift_map=None):
     return "".join(result), used, sorted(set(included))
 
 
-def fetch_recent(conn, budget_chars, exclude_project=None, drift_map=None):
+def fetch_recent(conn, budget_chars, own=None, drift_map=None):
     """Fetch recent cross-project memories (last 14 days)."""
     cutoff = int((datetime.now() - timedelta(days=14)).timestamp())
     mtime_seconds = "CASE WHEN c.mtime > 10000000000 THEN c.mtime / 1000000000 ELSE c.mtime END"
@@ -510,9 +500,9 @@ def fetch_recent(conn, budget_chars, exclude_project=None, drift_map=None):
     where = f"{mtime_seconds} > ? AND c.type != 'feedback'"
     params = [cutoff]
 
-    if exclude_project:
-        where += " AND (c.project IS NULL OR c.project NOT LIKE ? ESCAPE '\\')"
-        params.append(f"%{_escape_like(exclude_project[-60:])}%")
+    if own:
+        where += " AND (c.project IS NULL OR c.project NOT IN ({}))".format(",".join("?" * len(own)))
+        params += own
 
     # One entry per card (its lead chunk, never its History): per-section rows let
     # one card take every slot (2026-11-19: 8 of 8 entries were the same card).
@@ -570,15 +560,15 @@ HANDOFF_MAX_AGE_MINUTES = 30
 HANDOFF_MAX_CHARS = 3000
 
 
-def fetch_fresh_handoff(cwd, slug):
+def fetch_fresh_handoff(cwd, own):
     """Find the most recent handoff state.md for this project (< 30 min old)."""
     import glob as _glob
 
     candidates = []
 
-    memory_pattern = os.path.expanduser(f"~/.claude/projects/*{slug[-40:]}*/memory/**/state.md")
-    for f in _glob.glob(memory_pattern, recursive=True):
-        candidates.append(f)
+    for name in own:
+        candidates += _glob.glob(os.path.join(os.path.expanduser("~/.claude/projects"), _glob.escape(name),
+                                              "memory", "**", "state.md"), recursive=True)
 
     output_handoff_pattern = os.path.join(cwd, "output", "handoff-*", "state.md")
     candidates.extend(_glob.glob(output_handoff_pattern))
@@ -657,14 +647,14 @@ def main():
     conn.execute("PRAGMA busy_timeout=5000")
     ensure_agent_columns(conn)
 
-    slug = detect_project_slug(cwd)
+    own = project_names.names(cwd)
     drift_map = load_drift_findings(db_path)
     drift_text, drift_used = fetch_drift_diagnostics(db_path)
 
     if _feedback_overflow_mode() == "pointer":
         handoff_text, handoff_used = "", 0
     else:
-        handoff_text, handoff_used = fetch_fresh_handoff(cwd, slug)
+        handoff_text, handoff_used = fetch_fresh_handoff(cwd, own)
 
     project_budget = int(TOKEN_BUDGET_CHARS * PROJECT_BUDGET_RATIO)
     recent_budget = int(TOKEN_BUDGET_CHARS * RECENT_BUDGET_RATIO)
@@ -672,11 +662,11 @@ def main():
     if handoff_used > 0:
         project_budget = max(1000, project_budget - handoff_used // 2)
 
-    project_text, project_used, project_slugs = fetch_project(conn, cwd, project_budget, drift_map)
-    recent_text, recent_used, recent_slugs = fetch_recent(conn, recent_budget, slug, drift_map)
+    project_text, project_used, project_slugs = fetch_project(conn, cwd, project_budget, drift_map, own)
+    recent_text, recent_used, recent_slugs = fetch_recent(conn, recent_budget, own, drift_map)
 
     feedback_budget = max(1000, TOKEN_BUDGET_CHARS - project_used - recent_used - handoff_used - drift_used)
-    feedback_text, feedback_used, feedback_total, feedback_slugs = fetch_feedback(conn, feedback_budget, slug)
+    feedback_text, feedback_used, feedback_total, feedback_slugs = fetch_feedback(conn, feedback_budget, own)
 
     total_chars = feedback_used + project_used + recent_used + handoff_used + drift_used
     total_tokens = total_chars // 4  # historical telemetry unit; the printed estimate is est_tokens
@@ -734,8 +724,7 @@ def main():
             import json as _json
             mem_md_bytes = 0
             try:
-                sanitized = cwd.rstrip("/").replace("/", "-").lstrip("-")
-                for cand in (sanitized, "-" + sanitized):
+                for cand in own:
                     mpath = os.path.expanduser(f"~/.claude/projects/{cand}/memory/MEMORY.md")
                     if os.path.exists(mpath):
                         mem_md_bytes = os.path.getsize(mpath)

@@ -27,7 +27,7 @@ import assemble_context as ac  # noqa: E402
 import index_impl  # noqa: E402
 
 CWD = "/x/proj_fix"
-SLUG = "x-proj_fix"  # detect_project_slug(CWD)
+SLUG = "x-proj_fix"
 
 
 class FetchConfidenceFRBTest(unittest.TestCase):

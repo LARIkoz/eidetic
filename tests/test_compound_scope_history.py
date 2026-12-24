@@ -255,47 +255,5 @@ class ScopedMatchingTest(unittest.TestCase):
         self.assertEqual([r[0] for r in rows], ["/mine/memory/scattered.md"])
 
 
-class ClaudeProjectNameTest(unittest.TestCase):
-    def test_non_alphanumeric_cwd_chars_map_like_claude_code(self):
-        home = tempfile.mkdtemp(prefix="eidetic-home-")
-        try:
-            mem = os.path.join(home, ".claude", "projects", "-x-cursore--worktrees-my-app-v2", "memory")
-            os.makedirs(mem)
-            old = os.environ.get("HOME")
-            os.environ["HOME"] = home
-            try:
-                self.assertEqual(compound._project_memory_dir("/x/cursore/_worktrees/my.app_v2"), mem)
-            finally:
-                os.environ["HOME"] = old
-        finally:
-            shutil.rmtree(home, ignore_errors=True)
-
-
-class GitWorktreeRootTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="eidetic-wt-test-"))
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def _git(self, *args, cwd=None):
-        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
-                       env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
-                                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
-
-    def test_linked_worktree_maps_to_main_checkout(self):
-        repo = os.path.join(self.tmp, "repo")
-        os.makedirs(repo)
-        self._git("init", "-q", cwd=repo)
-        self._git("commit", "-q", "--allow-empty", "-m", "init", cwd=repo)
-        wt = os.path.join(self.tmp, "wt")
-        self._git("worktree", "add", "-q", wt, "-b", "side", cwd=repo)
-        self.assertEqual(compound._git_main_root(wt), repo)
-        self.assertEqual(compound._git_main_root(repo), repo)
-
-    def test_non_repo_is_none(self):
-        self.assertIsNone(compound._git_main_root(self.tmp))
-
-
 if __name__ == "__main__":
     unittest.main()

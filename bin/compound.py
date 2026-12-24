@@ -29,6 +29,8 @@ MEMORY_SYSTEM = os.path.expanduser(
 DB_PATH = os.path.join(MEMORY_SYSTEM, "db", "index.db")
 TODAY = datetime.now().strftime("%Y-%m-%d")
 
+import project_names
+
 try:
     from constants import GLOBAL_MEMORY_SUBDIR, HISTORY_CHUNK_SQL
 except ImportError:
@@ -538,60 +540,13 @@ def resolve_memory_dir(cwd):
     Shared by the Stop-hook signal path (create_signal_file) and the manual
     promotion path (remember.py) so both write to the same project memory dir.
     """
-    memory_dir = _project_memory_dir(cwd)
-    if not memory_dir:
-        # A linked git worktree (Orca workspaces, _worktrees/*) belongs to the
-        # project of its main checkout.
-        main_root = _git_main_root(cwd)
-        if main_root and main_root != cwd.rstrip("/"):
-            memory_dir = _project_memory_dir(main_root)
-
+    memory_dir = project_names.memory_dir(cwd)
     if not memory_dir:
         # The global store must be a scanned dir (constants.memory_system_scan_dirs);
         # the memory-system root itself is never indexed.
         memory_dir = os.path.join(MEMORY_SYSTEM, GLOBAL_MEMORY_SUBDIR)
         os.makedirs(memory_dir, exist_ok=True)
     return memory_dir
-
-
-def _project_memory_dir(cwd):
-    sanitized = cwd.rstrip("/").replace("/", "-").lstrip("-")
-    projects_dir = os.path.expanduser("~/.claude/projects/")
-    if not os.path.isdir(projects_dir):
-        return None
-    # Claude Code names a project dir by turning EVERY non-alphanumeric char of
-    # the cwd into '-' (so `_worktrees` -> `-worktrees`, `.cache` -> `-cache`).
-    claude_name = re.sub(r"[^A-Za-z0-9]", "-", cwd.rstrip("/"))
-    candidate = os.path.join(projects_dir, claude_name, "memory")
-    if os.path.isdir(candidate):
-        return candidate
-    for d in os.listdir(projects_dir):
-        if d == sanitized or d == "-" + sanitized:
-            candidate = os.path.join(projects_dir, d, "memory")
-            if os.path.isdir(candidate):
-                return candidate
-    for d in os.listdir(projects_dir):
-        if sanitized.endswith(d.lstrip("-")) and len(d) > 10:
-            candidate = os.path.join(projects_dir, d, "memory")
-            if os.path.isdir(candidate):
-                return candidate
-    return None
-
-
-def _git_main_root(cwd):
-    """Root of the main checkout when `cwd` is inside a git repo, else None."""
-    try:
-        import subprocess
-        out = subprocess.run(
-            ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            capture_output=True, text=True, timeout=3,
-        )
-    except Exception:
-        return None
-    common = out.stdout.strip()
-    if out.returncode != 0 or not common or os.path.basename(common.rstrip("/")) != ".git":
-        return None
-    return os.path.dirname(common.rstrip("/"))
 
 
 def create_signal_file(cwd, signals):

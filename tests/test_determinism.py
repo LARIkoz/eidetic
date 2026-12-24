@@ -23,7 +23,7 @@ import assemble_context as ac  # noqa: E402
 import index_impl  # noqa: E402
 
 PROJECT = "tmp-eidetic-det"
-CWD = "/tmp/eidetic/det"  # detect_project_slug -> 'tmp-eidetic-det'
+CWD = "/tmp/eidetic/det"
 MEM = "/tmp/eidetic-det/memory"
 N = 60  # more than either injector's LIMIT (fetch_project 50, fetch_recent 30)
 TIE_MTIME = 1_700_000_000  # identical for every card => the tie-break decides
