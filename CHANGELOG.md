@@ -9,6 +9,9 @@ All notable changes to Eidetic are documented here.
   `bin/vector_remote.py` sends the new texts, `bin/embed_worker.py` answers from memory and keeps nothing. Every
   request also asks for a few known texts; unless their vectors come back the same, nothing is stored. The model on
   this machine takes over only after a day without an answer. `maintenance.sh status` names the last way used.
+- *An honest doctor.* `doctor.sh` says in plain words when the last refresh of the text index failed, when texts have
+  waited for a vector for more than a day, and when automatic capture is on but has found nothing for more than a day.
+  Capture that is off is a note, not a fault. A session start shows the last two as well.
 - `EIDETIC_VECTOR_QUIET` takes several ranges, separated by commas.
 
 ## v5.14.0 (2026-12-24)

@@ -303,6 +303,71 @@ class ModelRunTest(Base):
         self.assertEqual(runner.semantic_queue(self.root), 1)
 
 
+class ConcernsTest(Base):
+    """What the doctor says in plain words."""
+
+    def setUp(self):
+        super().setUp()
+        self.gap, self.now = (100, 0), time.time()
+        patch = mock.patch.object(runner, "vector_gap", lambda root: self.gap)
+        patch.start()
+        self.addCleanup(patch.stop)
+        (self.root / "events").mkdir()
+
+    def said(self, hours=0.0):
+        with mock.patch.dict(os.environ):
+            return [(level, text[:32]) for level, text in runner.concerns(self.root, self.now + hours * 3600)]
+
+    def log(self, *entries):
+        """entries: (hours ago, rest of the line)"""
+        (self.root / "events/session-signals.log").write_text("".join(
+            time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime(self.now - ago * 3600)) + rest + "\n"
+            for ago, rest in entries))
+
+    def test_texts_that_wait_for_a_day(self):
+        def note(gap, hours):
+            self.gap = gap
+            with mock.patch.object(runner.time, "time", lambda: self.now + hours * 3600):
+                runner.note_waiting(self.root, self.state())
+        note((100, 3), 0)
+        note((101, 4), 20)            # more of them, the first still waits
+        self.assertEqual(len(self.said(23)), 1)
+        self.assertEqual(self.said(25)[0], ("warn", "4 texts have no vector, the first"[:32]))
+        note((101, 0), 26)
+        note((102, 1), 27)            # all were served in between
+        self.assertEqual(len(self.said(50)), 1)
+        note(None, 28)                # an unreadable store says nothing
+        self.assertTrue(self.state()["texts"]["waiting_since"])
+
+    def test_failed_refresh(self):
+        runner.save_state(self.root, {"index": {"failures": 1, "error": "exit 1: x", "last_ok": self.now - 7200}})
+        self.assertEqual(self.said()[0], ("fail", "The last refresh of the text ind"))
+        with mock.patch("builtins.print") as printed:
+            runner.main(["warn"])
+            self.assertFalse(printed.called)     # it is tried again in five minutes
+            runner.main(["health"])
+        self.assertIn("2.0 h ago", printed.call_args_list[0].args[0])
+
+    def test_capture(self):
+        off = [("note", "Automatic capture is off (it was")]
+        self.assertEqual(self.said(100), off)
+        os.environ["EIDETIC_SIGNALS"] = "on"
+        self.assertEqual(self.said(), [("note", "Automatic capture is on, but the")])   # nothing to read
+        self.log((30, "route=local lines=2"), (20, "route=local lines=0"), (1, "route=local status=failed"),
+                 (1, "route=skipped-local-only lines=0"))
+        self.assertEqual(self.said(-10), [])
+        self.assertEqual(self.said(), [("warn", "Automatic capture is on, but has")])
+        self.assertIn(": 1 answers without", runner.concerns(self.root, self.now)[0][1])
+        self.log((30, "route=local lines=2"), (20, "route=claude lines=1"))
+        self.assertEqual(self.said(), [])
+        (self.root / ".signals-off").touch()
+        self.assertEqual(self.said(), [("note", "Automatic capture is off (.signa")])
+
+    def test_capture_switched_on_a_moment_ago(self):
+        (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\n")
+        self.assertEqual(self.said(), [])
+
+
 class SignalsTest(Base):
     def setUp(self):
         super().setUp()

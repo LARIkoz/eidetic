@@ -39,6 +39,7 @@ Settings (process environment, then `env` in settings.json, then local.env):
 """
 
 import argparse
+import calendar
 import fcntl
 import hashlib
 import http.client
@@ -73,6 +74,7 @@ INTERVAL = 300
 INDEX_MAX_AGE = 6 * 3600     # catch edits made without any hook
 DRIFT_INTERVAL = 6 * 3600    # drift_check.py keeps its own 24 h throttle
 STALE_WARNING = 2 * 3600
+TOO_LONG = 86400             # texts without a vector, or capture without a result
 MODEL_SECONDS = 240          # a model run stops taking new work after this
 SIGNAL_SECONDS = 600         # the same for one round of conversations
 SIGNAL_LIMIT = 700           # one conversation
@@ -480,6 +482,16 @@ def run_all(root):
             and calm(root, state, "model", busy_reason(model=True))):
         if attempt(root, state, "model", lambda: run_model(root)):
             forget_vector_error(root)
+    note_waiting(root, state)
+
+
+def note_waiting(root, state):
+    """Since when some text has been without a vector; asked after the vector steps."""
+    gap, record = vector_gap(root), state.setdefault("texts", {})
+    waits = bool(gap and gap[1])
+    if gap and waits != bool(stored(record, "waiting_since")):
+        record["waiting_since"] = time.time() if waits else 0
+        save_state(root, state)
 
 
 # --- conversations -----------------------------------------------------------
@@ -804,6 +816,61 @@ def status(root, now=None):
     return "Eidetic: " + "; ".join(parts), warn
 
 
+def last_capture(root):
+    """(time of the last extraction that found something, answers without any since then)"""
+    empty = 0
+    try:
+        with open(root / "events" / "session-signals.log", "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 65536))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        lines = []
+    for line in reversed(lines):
+        match = re.match(r"(\S+Z) route=\S+ lines=(\d+)$", line)
+        if match and " route=none " not in line and " route=skipped" not in line:
+            if int(match[2]):
+                return calendar.timegm(time.strptime(match[1], "%Y-%m-%dT%H:%M:%SZ")), empty
+            empty += 1
+    return 0, empty
+
+
+def concerns(root, now=None):
+    """[(level, a plain sentence)]: what a person should know, also when every part
+    does as it was told. "fail" is tried again soon and shown by the doctor only,
+    "warn" also at the start of a session, "note" is no fault."""
+    now = time.time() if now is None else now
+    state, found = load_state(root), []
+    index = state.get("index", {})
+    if stored(index, "failures") and not (index.get("error") == "interrupted" and is_locked(root / LOCK)):
+        good = stored(index, "last_ok")
+        found.append(("fail", "The last refresh of the text index failed ({}). New notes are not found yet; {}.".format(
+            index.get("error", ""), "the last good refresh was {} ago".format(age_text(now - good)) if good
+            else "there has been no good one")))
+    gap, since = vector_gap(root), stored(state.get("texts", {}), "waiting_since")
+    if gap and gap[1] and since and now - since > TOO_LONG:
+        found.append(("warn", "{} texts have no vector, the first has waited {}. Search by words finds them, "
+                      "search by meaning does not.".format(gap[1], age_text(now - since))))
+    if switched_off(root):
+        why = [name for name in (".maintenance-off", ".signals-off") if (root / name).exists()]
+        found.append(("note", "Automatic capture is off ({}): conversations give no lessons.".format(
+            " and ".join(why) + " is there" if why else "it was not switched on")))
+        return found
+    last, empty = last_capture(root)
+    # Switched on a moment ago is not a day without a result.
+    begin = max(last, mtime(root / "local.env") or 0)
+    if now - begin > TOO_LONG:
+        waiting = len(list((root / "signals-queue").glob("*.m*")))
+        if not waiting and not empty:
+            found.append(("note", "Automatic capture is on, but there was no conversation to read."))
+        else:
+            error = load_state(root, SIGNAL_STATE).get("signals", {})
+            reason = error.get("error") or error.get("waiting")
+            found.append(("warn", "Automatic capture is on, but has found nothing for {}: {} answers without a "
+                          "lesson, {} conversations waiting{}.".format(
+                              age_text(now - begin), empty, waiting, " (" + reason + ")" if reason else "")))
+    return found
+
+
 # --- scheduler ---------------------------------------------------------------
 
 def agent_path():
@@ -904,7 +971,7 @@ def command_capture(root, choice):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Eidetic maintenance")
-    parser.add_argument("command", choices=("run", "status", "warn", "on", "off", "capture",
+    parser.add_argument("command", choices=("run", "status", "warn", "on", "off", "capture", "health",
                                             "install-agent", "remove-agent"))
     parser.add_argument("choice", nargs="?", choices=("on", "off"), help="with capture: switch it")
     arguments = parser.parse_args(argv)
@@ -915,9 +982,16 @@ def main(argv=None):
     if command == "run":
         return command_run(root)
     if command in ("status", "warn"):
+        load_settings(root)
         line, attention = status(root)
-        if command == "status" or attention:
-            print(line)
+        worries = [text for level, text in concerns(root) if level == "warn"]
+        if command == "status" or attention or worries:
+            print(" ".join([line] + worries))
+        return 0
+    if command == "health":
+        load_settings(root)
+        for level, text in concerns(root):
+            print(level + "|" + text)
         return 0
     if command == "capture":
         return command_capture(root, arguments.choice)

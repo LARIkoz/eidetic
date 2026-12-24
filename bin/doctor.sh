@@ -383,6 +383,12 @@ if [ -n "$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.
 else
     ok "${MAINT_LINE:-maintenance status unavailable}"
 fi
+while IFS='|' read -r level text; do
+    case "$level" in
+        fail|warn) warn "$text" "see: bash $MEMORY_SYSTEM/bin/maintenance.sh status" ;;
+        note) note "$text" ;;
+    esac
+done < <(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.sh" health 2>/dev/null || true)
 # What BUILDS the wiki: the maintenance runner (EIDETIC_VAULT_DIR in local.env)
 # or an older export-vault Stop hook. Neither = a prime suspect for "no wiki".
 if grep -q "^EIDETIC_VAULT_DIR=" "$MEMORY_SYSTEM/local.env" 2>/dev/null; then ok "vault export: by the maintenance runner"
