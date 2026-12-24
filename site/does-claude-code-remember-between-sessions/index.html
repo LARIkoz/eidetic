@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Does Claude Code remember between sessions?</title>
+<meta name="description" content="What Claude Code keeps from one session to the next, what it loses, and how to give it your notes from all projects at every start.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/does-claude-code-remember-between-sessions/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Does Claude Code remember between sessions?">
+<meta property="og:description" content="What Claude Code keeps from one session to the next, what it loses, and how to give it your notes from all projects at every start.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/does-claude-code-remember-between-sessions/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Eidetic</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>Does Claude Code remember between sessions?</h1>
+
+<p class="lead"><mark>The conversation, no. Notes, yes.</mark> Every session starts with an empty context. Claude Code then loads your <code>CLAUDE.md</code> and the beginning of a list of notes it has written about this project. Whatever nobody wrote down is gone, unless you reopen the old session.</p>
+
+<h2>What is kept, and what is lost</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="What is kept and what is lost">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">In the next session</th></tr></thead>
+<tbody>
+<tr><th scope="row">Your <code>CLAUDE.md</code></th><td>Loaded in full. One in a subfolder loads when Claude works there</td></tr>
+<tr><th scope="row">Claude's own notes, called auto memory</th><td>The first 200 lines or 25&nbsp;KB of the list <code>MEMORY.md</code>. Claude opens a single note when it thinks it needs it</td></tr>
+<tr><th scope="row">A correction you made in the chat</th><td>Kept if Claude saved it as a note, by itself or because you asked</td></tr>
+<tr><th scope="row">The conversation itself</th><td>Not loaded. <code>claude --continue</code> reopens the last one in this folder, <code>claude --resume</code> lets you choose one. Old transcripts are deleted, by default after 30 days</td></tr>
+<tr><th scope="row">What you worked out in another repository</th><td>Not loaded: auto memory belongs to one repository</td></tr>
+</tbody>
+</table>
+</div>
+<p class="soft">Source: <a href="https://code.claude.com/docs/en/memory">How Claude remembers your project</a>, and, for reopening a conversation, <a href="https://code.claude.com/docs/en/sessions">the page on sessions</a>, both from the documentation of Claude Code, read on 24 December 2026.</p>
+
+<h2>Three things that help without any tool</h2>
+<ol>
+<li><strong>Ask for it.</strong> “Remember that the API tests need a local Redis” makes Claude write a note. “Add this to CLAUDE.md” puts it where it is loaded in full.</li>
+<li><strong>Look at what it saved.</strong> Type <code>/memory</code> to see the files, correct them and delete what is wrong. They are plain Markdown in <code>~/.claude/projects/&lt;project&gt;/memory/</code>.</li>
+<li><strong>Put rules for all projects into <code>~/.claude/CLAUDE.md</code>.</strong> That file is loaded everywhere on your computer.</li>
+</ol>
+<p>With one project and a short list of notes, you can stop reading here. This is enough.</p>
+
+<h2>Where it stops being enough</h2>
+<ul>
+<li><strong>Several projects.</strong> You solved a problem in one repository, and Claude does not see in the next one what was noted there.</li>
+<li><strong>Many notes.</strong> Only the first 200 lines or 25&nbsp;KB of the list load. Claude Code asks Claude to keep the list short, and what falls out of it is hard to find again.</li>
+<li><strong>Old notes.</strong> A decision has changed, but the old note stays until you or Claude corrects it.</li>
+</ul>
+
+<h2>What Eidetic adds</h2>
+<p><a href="../">Eidetic</a> is a free program for macOS and Linux that works on the same notes. At every session start it gives Claude:</p>
+<ul>
+<li>your rules, from all projects: the corrections Claude Code has noted, and those you write yourself; when there are too many, some only by name;</li>
+<li>as many notes of the current project as fit;</li>
+<li>the beginnings of notes from other projects changed in the last 14 days, as many as fit.</li>
+</ul>
+<p>Everything else can be searched. In Claude Code:</p>
+<pre tabindex="0" role="region" aria-label="Command"><code>/memory-recall why did we stop mocking the database</code></pre>
+<p>or in a terminal:</p>
+<pre tabindex="0" role="region" aria-label="Command"><code>~/.claude/memory-system/bin/search.sh "database tests"</code></pre>
+<p>Notes that nobody has confirmed for a long time move down in the results. So do notes that a newer note marks as replaced.</p>
+
+<h3>What it does not do</h3>
+<ul>
+<li>It does not bring back what was said and never noted. There is an option for that, off until you switch it on: it sends parts of your conversations to Claude, or to Codex if Claude gives no answer, and counts against your plan.</li>
+<li>It cannot make Claude obey a rule. A <a href="https://code.claude.com/docs/en/hooks">hook</a> can block a command or an edit, whatever Claude decides.</li>
+<li>It mixes projects on purpose. If the work of two clients must never meet, do not use it for them.</li>
+<li>For now the summary has no section for the current project in some folders and in a second git worktree. Recent notes still appear, and the search finds the rest. See <a href="https://github.com/LARIkoz/eidetic#install">what to check before installing</a>.</li>
+</ul>
+
+<h2>Try it</h2>
+<p>This installs the small version, which searches by words. It downloads a model only if your Python already has the package <code>fastembed</code>. It needs <code>git</code>, <code>python3</code> 3.9 or newer and <code>sqlite3</code>. It adds hooks to <code>~/.claude/settings.json</code> and a background process, and asks GitHub for a newer version at most every six hours. The summary adds about 10,000 tokens to a session once you have many notes, more with hundreds of rules.</p>
+<pre tabindex="0" role="region" aria-label="Installation commands"><code>git clone https://github.com/LARIkoz/eidetic.git &amp;&amp;
+cd eidetic &amp;&amp;
+EIDETIC_EMBED_ENGINE=fastembed bash install.sh</code></pre>
+<p>The installer asks a few questions; Enter accepts the default. Then open a new Claude Code session. <a href="https://github.com/LARIkoz/eidetic#update-pause-or-remove">Removing it</a> leaves your notes and your other settings as they are.</p>
+</main>
+<footer><div class="wrap">
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

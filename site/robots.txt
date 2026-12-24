@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://larikoz.github.io/eidetic/sitemap.xml

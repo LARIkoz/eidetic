@@ -98,6 +98,7 @@ user-implicit source); that is deliberate and must not be folded into the
 - **status** — `current` (default) → `superseded` / `deprecated` / `obsolete` /
   `archived` / `resolved` / `fixed`. Inactive statuses are de-ranked, not
   deleted. Set by `status:`, by `superseded_by:`, or by another card's `supersedes:`.
+  That mark works within one project and only while the declaring card is at least as new as the other one.
 - **drift** (`bin/drift_check.py`) — four signals penalize stale cards:
   `broken_wikilink` (a `[[link]]` whose target left the index), `age_stale`
   (`last_verified` older than the kind/type threshold, and `evidence != hypothesis`),

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eidetic: Claude Code memory across sessions and projects</title>
+<meta name="description" content="Free long-term memory for Claude Code on macOS and Linux: your notes at every session start, one search over all projects, old notes ranked lower.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/">
+<link rel="alternate" hreflang="en" href="https://larikoz.github.io/eidetic/">
+<link rel="alternate" hreflang="ru" href="https://larikoz.github.io/eidetic/ru/">
+<link rel="alternate" hreflang="x-default" href="https://larikoz.github.io/eidetic/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Eidetic: Claude Code memory across sessions and projects">
+<meta property="og:description" content="Your notes at every session start, one search over all projects, old notes ranked lower. Free and local.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/theme.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Eidetic",
+  "description": "Long-term memory for Claude Code: shows Claude your rules and notes at every session start and searches the notes of all projects.",
+  "url": "https://larikoz.github.io/eidetic/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux",
+  "softwareRequirements": "Claude Code, git, Python 3.9 or newer, sqlite3",
+  "license": "https://github.com/LARIkoz/eidetic/blob/main/LICENSE",
+  "downloadUrl": "https://github.com/LARIkoz/eidetic",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./">Eidetic</a>
+  <a href="ru/" hreflang="ru" lang="ru">Русский</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>Claude Code memory that reaches across sessions and projects</h1>
+<p class="lead">Every Claude Code session starts with an empty context. Eidetic takes the notes Claude Code already writes about your projects, shows Claude your rules and the notes that matter at every start, and lets it search the rest. Outdated notes count for less.</p>
+
+<ul class="notes" aria-label="Example: four notes in the order in which the search ranks them">
+  <li><span class="txt">Tests run against a real database, never a mock</span><span class="why">your rule</span></li>
+  <li><span class="txt">API checks go through <code>check_auth</code></span><span class="why">current</span></li>
+  <li><span class="txt">The staging server restarts at night</span><span class="why">not confirmed for 90 days</span></li>
+  <li><span class="txt">API checks go through <code>validate_key</code></span><span class="why">replaced by a newer note</span></li>
+</ul>
+<p class="cap">An example. Old and replaced notes get a lower rank. They are not deleted and can still be found.</p>
+
+<p><a class="go" href="#install">Install it</a> Free, MIT license, macOS and Linux. No account, no server.</p>
+
+<h2>What you get</h2>
+<h3>You explain it once</h3>
+<p>Your rules, the notes of the current project and recent notes from other projects are in Claude's context at every start, without a command. <a href="does-claude-code-remember-between-sessions/">What Claude Code remembers by itself</a>, and what it does not.</p>
+<h3>What you solved in one project helps in the next</h3>
+<p>One search covers the notes of all projects. When nothing fits well, it says so instead of passing off a weak match as a fact.</p>
+<pre tabindex="0" role="region" aria-label="Command"><code>/memory-recall why did we stop mocking the database</code></pre>
+<h3>Old notes stop sounding certain</h3>
+<p>A note that a newer one replaces, that has a dead link or that nobody has confirmed for a long time moves down. <a href="outdated-claude-code-memory/">How to deal with outdated notes</a>.</p>
+<h3>CLAUDE.md can stay short</h3>
+<p>Long reasons, old attempts and details become notes that the search finds when they are needed. <a href="claude-md-too-long/">What to keep and what to move</a>.</p>
+
+<h2>Is it for you?</h2>
+<p><strong>Yes, if</strong> you explain the same things to Claude again and again, if you work on several projects, or if you have so many notes that some of them are wrong by now.</p>
+<p><strong>No, if</strong> you have one small project, where the <a href="claude-code-memory/">memory built into Claude Code</a> is enough, or if the work of two clients must never meet: Eidetic connects projects on purpose.</p>
+
+<h2 id="install">Install</h2>
+<p>You need Claude Code, <code>git</code>, <code>python3</code> 3.9 or newer and <code>sqlite3</code>. This is the small version. It takes a few seconds and searches by words. It downloads a model only if your Python already has the package <code>fastembed</code>. Read first <a href="https://github.com/LARIkoz/eidetic#install">what to check about the folder of your project</a>.</p>
+<pre tabindex="0" role="region" aria-label="Installation commands"><code>git clone https://github.com/LARIkoz/eidetic.git &amp;&amp;
+cd eidetic &amp;&amp;
+EIDETIC_EMBED_ENGINE=fastembed bash install.sh</code></pre>
+<p>The installer asks a few questions; Enter accepts the default. It adds hooks to <code>~/.claude/settings.json</code>, two skills and a background process: <a href="https://github.com/LARIkoz/eidetic#what-does-it-change-and-what-leaves-my-computer">the full list</a>, and <a href="https://github.com/LARIkoz/eidetic#update-pause-or-remove">how to remove it</a>. Then open a new Claude Code session. Search by meaning, which needs a model of 1 to 2&nbsp;GB, can be <a href="https://github.com/LARIkoz/eidetic/blob/main/docs/settings.md#semantic-search">added later</a>. </p>
+
+<h2>What leaves your computer</h2>
+<p>Your notes and the index stay in files under <code>~/.claude</code>. The notes that Claude reads go to Anthropic as part of your session, like everything else in it. Once every six hours at most, Eidetic asks GitHub whether there is a newer version. An option in which a model reads your conversations and takes notes is <strong>off</strong> until you switch it on. A few other options send text to a model as well. <a href="https://github.com/LARIkoz/eidetic#what-does-it-change-and-what-leaves-my-computer">The full list</a>.</p>
+
+<h2>Does it make Claude better?</h2>
+<p>No benchmark shows that, and more context can also distract. If your decisions are written in the repository and Claude finds them there, you gain little. Eidetic helps with what rarely gets into a repository: your preferences, attempts that failed, and lessons from another project. There are other tools for this too: <a href="claude-code-memory-plugins/">a comparison, including when you need none</a>.</p>
+</main>
+<footer><div class="wrap">
+<ul>
+<li><a href="claude-code-memory/">Claude Code memory: how it works and where it is stored</a></li>
+<li><a href="does-claude-code-remember-between-sessions/">Does Claude Code remember between sessions?</a></li>
+<li><a href="claude-md-too-long/">CLAUDE.md too long? What to keep and what to move</a></li>
+<li><a href="outdated-claude-code-memory/">Outdated Claude Code memory: how to find and fix old notes</a></li>
+<li><a href="claude-code-memory-plugins/">Claude Code memory plugins compared: do you need one?</a></li>
+</ul>
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

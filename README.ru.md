@@ -35,7 +35,9 @@ Use check_auth for API checks.
 если в вашем Python уже стоит пакет `fastembed`:
 
 ```bash
-git clone https://github.com/LARIkoz/eidetic.git && cd eidetic && EIDETIC_EMBED_ENGINE=fastembed bash install.sh
+git clone https://github.com/LARIkoz/eidetic.git &&
+  cd eidetic &&
+  EIDETIC_EMBED_ENGINE=fastembed bash install.sh
 ```
 
 **Установка с поиском по смыслу.** Он находит заметку, даже если она сформулирована иначе. На Mac с Apple Silicon и
@@ -43,7 +45,9 @@ Python 3.12 или новее команда скачает модель при�
 минимальная установка, а поиск по смыслу вы [добавите потом](docs/settings.md#semantic-search):
 
 ```bash
-git clone https://github.com/LARIkoz/eidetic.git && cd eidetic && bash install.sh
+git clone https://github.com/LARIkoz/eidetic.git &&
+  cd eidetic &&
+  bash install.sh
 ```
 
 Установщик задаст не больше четырёх вопросов о моделях, Enter принимает ответ по умолчанию. Ответы он запоминает. Как
@@ -98,7 +102,7 @@ Eidetic ответы лучше. Дополнительный контекст �
 - ваши правила из всех проектов; если процитировать все не удаётся, остальные хотя бы названы
 - заметки текущего проекта, сколько поместится; к ним примешиваются заметки проектов, путь к которым начинается так же,
   например `app-two` рядом с `app`
-- заметки других проектов, изменённые за последние 14 дней
+- начало заметок из других проектов, изменённых за последние 14 дней, сколько поместится
 
 Eidetic старается уложить сводку в 24 000 символов. Это около 10 000 токенов вдобавок к тому, что загружает сам Claude
 Code. Если правил сотни, она выйдет длиннее. Попасть в неё может только то, что было записано. Claude Code пишет заметки
@@ -268,6 +272,7 @@ bash ~/.claude/memory-system/bin/maintenance.sh off       # stop background work
 
 Все документы в `docs/` на английском.
 
+- [Сайт](https://larikoz.github.io/eidetic/ru/): коротко об Eidetic; статьи о памяти Claude Code на английском
 - [Settings](docs/settings.md): поиск по смыслу, автоматическая запись, MCP, экспорт, удаление
 - [How it works](docs/how-it-works.md): порядок выдачи, устаревшие заметки, уверенность в результате
 - [Topic bases](docs/topic-bases.md): справочники для отдельных проектов

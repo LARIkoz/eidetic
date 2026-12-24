@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eidetic: память Claude Code между сессиями и проектами</title>
+<meta name="description" content="Бесплатная долговременная память для Claude Code на macOS и Linux: ваши заметки в начале каждой сессии и поиск по всем проектам.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/ru/">
+<link rel="alternate" hreflang="en" href="https://larikoz.github.io/eidetic/">
+<link rel="alternate" hreflang="ru" href="https://larikoz.github.io/eidetic/ru/">
+<link rel="alternate" hreflang="x-default" href="https://larikoz.github.io/eidetic/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Eidetic: память Claude Code между сессиями и проектами">
+<meta property="og:description" content="Ваши заметки в начале каждой сессии и поиск по всем проектам. Устаревшие заметки опускаются ниже.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/ru/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Eidetic",
+  "description": "Долговременная память для Claude Code: показывает Claude ваши правила и заметки в начале каждой сессии и ищет по заметкам всех проектов.",
+  "inLanguage": "ru",
+  "url": "https://larikoz.github.io/eidetic/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux",
+  "softwareRequirements": "Claude Code, git, Python 3.9 or newer, sqlite3",
+  "license": "https://github.com/LARIkoz/eidetic/blob/main/LICENSE",
+  "downloadUrl": "https://github.com/LARIkoz/eidetic",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./">Eidetic</a>
+  <a href="../" hreflang="en" lang="en">English</a>
+  <a href="https://github.com/LARIkoz/eidetic/blob/main/README.ru.md">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Светлая тема" data-dark="Тёмная тема">Тёмная тема</button>
+</div></header>
+<main class="wrap">
+<h1>Память Claude Code между сессиями и проектами</h1>
+<p class="lead">Каждая сессия Claude Code начинается с пустого контекста. Eidetic берёт заметки, которые Claude Code и так пишет о ваших проектах, и в начале каждой сессии показывает Claude ваши правила и самое важное из заметок. Остальное Claude может найти поиском. Устаревшие заметки поиск ставит ниже.</p>
+
+<ul class="notes" aria-label="Пример: четыре заметки в том порядке, в котором их ставит поиск">
+  <li><span class="txt">Тесты работают с настоящей базой, без моков</span><span class="why">ваше правило</span></li>
+  <li><span class="txt">Доступ к API проверяет <code>check_auth</code></span><span class="why">актуальна</span></li>
+  <li><span class="txt">Тестовый сервер перезапускается ночью</span><span class="why">не подтверждали 90 дней</span></li>
+  <li><span class="txt">Доступ к API проверяет <code>validate_key</code></span><span class="why">заменена новой заметкой</span></li>
+</ul>
+<p class="cap">Это пример. Старые и заменённые заметки поиск ставит ниже. Они не удаляются, и найти их по-прежнему можно.</p>
+
+<p><a class="go" href="#install">Установить</a> Бесплатно, лицензия MIT, macOS и Linux. Без учётной записи и сервера.</p>
+
+<h2>Что вы получите</h2>
+<h3>Объяснять достаточно один раз</h3>
+<p>Ваши правила, заметки текущего проекта и свежие заметки из других проектов попадают в контекст Claude в начале каждой сессии. Команда для этого не нужна.</p>
+<h3>Решение из одного проекта пригодится в другом</h3>
+<p>Поиск идёт сразу по заметкам всех проектов. Если ничего подходящего нет, он так и говорит и не выдаёт слабое совпадение за факт.</p>
+<pre tabindex="0" role="region" aria-label="Команда"><code>/memory-recall почему мы перестали мокать базу</code></pre>
+<p>В минимальной установке поиск сравнивает слова, поэтому спрашивайте на языке заметок. Поиск по смыслу находит и заметки на другом языке.</p>
+<h3>Старые заметки перестают мешать</h3>
+<p>Заметка опускается в поиске, если её заменила более новая, если в ней битая ссылка или если её давно никто не подтверждал.</p>
+<h3>CLAUDE.md остаётся коротким</h3>
+<p>Подробные объяснения, старые попытки и детали можно вынести в заметки. Поиск найдёт их, когда они понадобятся.</p>
+
+<h2>Нужен ли он вам</h2>
+<p><strong>Да, если</strong> вы раз за разом объясняете Claude одно и то же, ведёте несколько проектов или накопили столько заметок, что часть из них уже неверна.</p>
+<p><strong>Нет, если</strong> у вас один небольшой проект: там хватит <code>CLAUDE.md</code> и встроенной памяти Claude Code. Не подойдёт он и тогда, когда данные двух клиентов не должны пересекаться: Eidetic намеренно связывает проекты между собой.</p>
+
+<h2 id="install">Как установить</h2>
+<p>Нужны Claude Code, <code>git</code>, <code>python3</code> версии 3.9 или новее и <code>sqlite3</code>. Это минимальная установка: она занимает несколько секунд, поиск работает по словам. Модель она скачает, только если в вашем Python уже стоит пакет <code>fastembed</code>. Сначала прочитайте, <a href="https://github.com/LARIkoz/eidetic/blob/main/README.ru.md#как-установить-eidetic">что проверить в пути к проекту</a>.</p>
+<pre tabindex="0" role="region" aria-label="Команды для установки"><code>git clone https://github.com/LARIkoz/eidetic.git &amp;&amp;
+cd eidetic &amp;&amp;
+EIDETIC_EMBED_ENGINE=fastembed bash install.sh</code></pre>
+<p>Установщик задаст несколько вопросов, Enter принимает ответ по умолчанию. Он добавит хуки в <code>~/.claude/settings.json</code>, два скилла и фоновый процесс. <a href="https://github.com/LARIkoz/eidetic/blob/main/README.ru.md">В README</a> есть полный список и описано, как всё удалить. После установки откройте новую сессию Claude Code. Поиск по смыслу можно <a href="https://github.com/LARIkoz/eidetic/blob/main/docs/settings.md#semantic-search">добавить позже</a>, для него нужна модель на 1–2&nbsp;ГБ. </p>
+
+<h2>Что уходит с компьютера</h2>
+<p>Заметки и индекс хранятся в файлах в папке <code>~/.claude</code>. Заметки, которые читает Claude, уходят в Anthropic вместе с вашей сессией, как и всё остальное в ней. Не чаще раза в шесть часов Eidetic спрашивает у GitHub, нет ли новой версии. Есть автоматическая запись, при которой модель читает ваши разговоры и делает заметки. Она <strong>выключена</strong>, пока вы не включите её сами. Отправлять текст модели могут и некоторые другие настройки. <a href="https://github.com/LARIkoz/eidetic/blob/main/README.ru.md#что-меняется-на-компьютере-и-какие-данные-с-него-уходят">Полный список есть в README</a>.</p>
+
+<h2>Станет ли Claude отвечать лучше</h2>
+<p>Тестов, которые бы это доказывали, нет, а дополнительный контекст может и отвлекать. Если ваши решения записаны в репозитории и Claude их там находит, вы выиграете немного. Eidetic помогает с тем, что в репозиторий обычно не попадает: с вашими предпочтениями, неудачными попытками и уроками из других проектов.</p>
+</main>
+<footer><div class="wrap">
+<p>Подробнее на английском: <a href="../claude-code-memory/" hreflang="en">как устроена память Claude Code</a>, <a href="../claude-md-too-long/" hreflang="en">что делать со слишком длинным CLAUDE.md</a>, <a href="../claude-code-memory-plugins/" hreflang="en">сравнение плагинов памяти</a>.</p>
+<p>Eidetic распространяется с открытым кодом по лицензии MIT: <a href="https://github.com/LARIkoz/eidetic/blob/main/README.ru.md">код и документация на GitHub</a>. На этом сайте нет трекеров. Claude Code принадлежит Anthropic, Eidetic с Anthropic не связан.</p>
+</div></footer>
+</body>
+</html>

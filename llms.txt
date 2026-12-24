@@ -32,6 +32,7 @@ Needs git, python3 3.9+, sqlite3 and the folder `~/.claude`.
 
 ## Documents
 
+- [Website](https://larikoz.github.io/eidetic/): how Claude Code memory works, long CLAUDE.md files, outdated notes, comparison of memory tools
 - [README](https://github.com/LARIkoz/eidetic/blob/main/README.md)
 - [Installing for a user](https://github.com/LARIkoz/eidetic/blob/main/AGENTS.md)
 - [Settings and removal](https://github.com/LARIkoz/eidetic/blob/main/docs/settings.md)

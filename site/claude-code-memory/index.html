@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code memory: how it works and where it is stored</title>
+<meta name="description" content="CLAUDE.md, auto memory and MEMORY.md explained: which files Claude Code loads, where they are on your disk, and what it does not find by itself.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/claude-code-memory/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Claude Code memory: how it works and where it is stored">
+<meta property="og:description" content="CLAUDE.md, auto memory and MEMORY.md explained: which files Claude Code loads, where they are on your disk, and what it does not find by itself.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/claude-code-memory/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Eidetic</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>Claude Code memory: how it works and where it is stored</h1>
+
+<p class="lead"><mark>Claude Code memory is a set of Markdown files on your disk.</mark> You write instructions in <code>CLAUDE.md</code>. Claude writes its own notes, called auto memory, into <code>~/.claude/projects/&lt;project&gt;/memory/</code>. At every start Claude Code loads your instructions and the beginning of the list of those notes.</p>
+
+<h2>Where the files are, and when they load</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Memory files, where they are and when they load">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">Loaded</th></tr></thead>
+<tbody>
+<tr><th scope="row">Instructions of your company</th><td>macOS: <code>/Library/Application Support/ClaudeCode/CLAUDE.md</code><br>Linux: <code>/etc/claude-code/CLAUDE.md</code></td><td>At every start</td></tr>
+<tr><th scope="row">Your instructions for all projects</th><td><code>~/.claude/CLAUDE.md</code></td><td>At every start</td></tr>
+<tr><th scope="row">Instructions of the project, shared through git</th><td><code>CLAUDE.md</code> or <code>.claude/CLAUDE.md</code></td><td>At every start from the current folder and those above it. From a subfolder, when Claude works with a file there</td></tr>
+<tr><th scope="row">Your private instructions for one project</th><td><code>CLAUDE.local.md</code>; add it to <code>.gitignore</code></td><td>Together with the project's <code>CLAUDE.md</code></td></tr>
+<tr><th scope="row">Rules in separate files</th><td><code>.claude/rules/</code> in the project, <code>~/.claude/rules/</code> for all projects</td><td>At every start. A rule with <code>paths</code> loads when Claude works with a matching file</td></tr>
+<tr><th scope="row">Auto memory</th><td><code>~/.claude/projects/&lt;project&gt;/memory/</code></td><td>The beginning of <code>MEMORY.md</code> at every start, single notes when Claude needs them</td></tr>
+</tbody>
+</table>
+</div>
+<p>These files add up: a project file does not replace your personal one. If two of them contradict each other, Claude may follow either. If a project has an <code>AGENTS.md</code> and no <code>CLAUDE.md</code>, current versions normally read that instead.</p>
+<p class="soft">Source for this and the next three sections: <a href="https://code.claude.com/docs/en/memory">How Claude remembers your project</a>, the documentation of Claude Code, read on 24 December 2026.</p>
+
+<h2>What auto memory writes down</h2>
+<p>Auto memory is on by default when you work on your own computer. Claude decides what to save: your preferences, your corrections, decisions that the code does not show, and where to find things outside the project. It does not save something in every session. You can also ask: “Remember that the API tests need a local Redis.”</p>
+<p>The folder holds one file per note and a list:</p>
+<pre tabindex="0" role="region" aria-label="Example of a memory folder"><code>~/.claude/projects/&lt;project&gt;/memory/
+  MEMORY.md             the list, one line per note
+  user_role.md          a note
+  feedback_testing.md   a note</code></pre>
+<p>Only the first 200 lines or 25&nbsp;KB of <code>MEMORY.md</code> load, whichever comes first. When the list gets near that size, Claude Code reminds Claude to shorten it.</p>
+<p>The folder belongs to the git repository, so all its subfolders and worktrees share the same notes. A <code>CLAUDE.local.md</code> that is not in git exists only in the worktree where you made it.</p>
+
+<h2>See, correct and delete notes</h2>
+<p>Type <code>/memory</code> in Claude Code. It lists the instruction files, opens them in your editor and leads to the notes. All of them are plain text that you can change or delete. To see which instruction files were loaded, type <code>/context all</code> and look under “Memory files”.</p>
+
+<h2>Switch auto memory off</h2>
+<p><code>/memory</code> also has the switch, and it counts for all your projects. For a single project, put this into its settings file, for example <code>.claude/settings.json</code>:</p>
+<pre tabindex="0" role="region" aria-label="Setting"><code>{
+  "autoMemoryEnabled": false
+}</code></pre>
+<p>The environment variable <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code> switches it off too. Your <code>CLAUDE.md</code> still loads, and notes already written stay on the disk until someone deletes them.</p>
+
+<h2>Where the gaps are</h2>
+<ul>
+<li><strong>Other projects.</strong> The notes of one repository are not loaded in the next.</li>
+<li><strong>Long lists.</strong> Claude uses the list to know which notes exist. It does not see at the start what lies beyond the first 200 lines or 25&nbsp;KB.</li>
+<li><strong>Old notes.</strong> A note stays until you or Claude changes it. Claude Code can record when a note was written, but <a href="../outdated-claude-code-memory/">an outdated note</a> is still there to be read.</li>
+<li><strong>Obedience.</strong> All of this is text that Claude reads, not a lock. A <a href="https://code.claude.com/docs/en/hooks">hook</a> can block a command or an edit, whatever Claude decides.</li>
+</ul>
+<p>The conversation itself is not part of this memory: <a href="../does-claude-code-remember-between-sessions/">what Claude Code remembers between sessions</a>.</p>
+<p>With one project and a short list, the built-in memory is enough.</p>
+
+<h2>What Eidetic adds</h2>
+<p><a href="../">Eidetic</a> is a free program for macOS and Linux. It works with the same notes, so leave auto memory on. It adds:</p>
+<ul>
+<li><strong>a summary at every start:</strong> your rules from all projects, some only by name if there are many; as many notes of the current project as fit; the beginnings of notes from other projects changed in the last 14 days, as many as fit;</li>
+<li><strong>one search</strong> over the notes of all projects;</li>
+<li><strong>a lower rank</strong> for notes that nobody has confirmed for a long time or that a newer note marks as replaced.</li>
+</ul>
+<p>Its limits:</p>
+<ul>
+<li>It does not read your <code>CLAUDE.md</code>, does not check notes against your code and cannot make Claude obey.</li>
+<li>The summary takes about 10,000 tokens once you have many notes, more with hundreds of rules.</li>
+<li>It mixes projects on purpose. Do not use it where the work of two clients must never meet.</li>
+<li>For now the summary has no section for the current project in some folders and in a second git worktree. Recent notes still appear, and the search finds the rest. See <a href="https://github.com/LARIkoz/eidetic#install">what to check before installing</a>.</li>
+</ul>
+<p><a href="../#install">How to install it</a></p>
+</main>
+<footer><div class="wrap">
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f8f7; --panel: #ffffff; --ink: #18211d; --soft: #55635c; --line: #d5ddd8;
+  --link: #0a6650; --mark: #ffe264; --mark-ink: #18211d; --code: #edf1ee;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111614; --panel: #19201d; --ink: #e5ebe7; --soft: #9caaa2; --line: #2d3732;
+  --link: #7fd9bd; --mark: #ffe264; --mark-ink: #18211d; --code: #1d2521;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111614; --panel: #19201d; --ink: #e5ebe7; --soft: #9caaa2; --line: #2d3732;
+    --link: #7fd9bd; --mark: #ffe264; --mark-ink: #18211d; --code: #1d2521;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 1.0625rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem; }
+header.top { border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding-top: .8rem; padding-bottom: .8rem; }
+.brand { font-weight: 750; letter-spacing: -.01em; color: var(--ink); text-decoration: none; margin-right: auto; }
+header.top a:not(.brand) { font-size: .95rem; }
+.theme { font: inherit; font-size: .95rem; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: .3rem .7rem; cursor: pointer; }
+a { color: var(--link); text-underline-offset: .18em; }
+a:focus-visible, button:focus-visible, pre:focus-visible, .scroll:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 6vw, 2.9rem); font-weight: 780; margin: 2.6rem 0 1rem; }
+h2 { font-size: 1.55rem; margin: 2.8rem 0 .7rem; }
+h3 { font-size: 1.12rem; letter-spacing: -.01em; margin: 1.8rem 0 .4rem; }
+p, ul, ol { margin: 0 0 1.05rem; }
+li { margin-bottom: .4rem; }
+.lead { font-size: 1.22rem; line-height: 1.55; }
+.soft { color: var(--soft); }
+.say { color: var(--soft); font-style: italic; }
+mark { background: var(--mark); color: var(--mark-ink); padding: .05em .2em; border-radius: 2px; }
+code { font: .9em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code); border-radius: 4px; padding: .12em .32em; overflow-wrap: anywhere; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: .95rem 1.1rem; overflow-x: auto; margin: 0 0 1.2rem; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+.scroll { overflow-x: auto; margin: 0 0 1.3rem; }
+table { border-collapse: collapse; width: 100%; font-size: .97rem; line-height: 1.45; }
+tbody th { font-weight: 600; }
+th, td { text-align: left; vertical-align: top; padding: .6rem .9rem .6rem 0; border-bottom: 1px solid var(--line); min-width: 8.5rem; }
+/* The one picture: notes sink and fade as they go stale. */
+.notes { list-style: none; padding: 0; margin: 1.8rem 0 .5rem; }
+.notes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: baseline; margin: 0; padding: .65rem .9rem; border: 1px solid var(--line); border-bottom-width: 0; background: var(--panel); }
+.notes li:first-child { border-radius: 8px 8px 0 0; background: var(--mark); color: var(--mark-ink); border-color: var(--mark); }
+.notes li:last-child { border-bottom-width: 1px; border-radius: 0 0 8px 8px; }
+.notes .why { font-size: .88rem; color: var(--soft); text-align: right; }
+.notes li:first-child .why { color: inherit; }
+.notes li:nth-child(n+3) .txt { color: var(--soft); }
+.notes li:last-child .txt { text-decoration: line-through; }
+.cap { font-size: .92rem; color: var(--soft); }
+.go { display: inline-block; background: var(--link); color: var(--bg); text-decoration: none; font-weight: 650; border-radius: 7px; padding: .6rem 1.1rem; margin: 0 1rem .6rem 0; }
+footer { border-top: 1px solid var(--line); margin-top: 3.5rem; padding: 1.4rem 0 3rem; font-size: .95rem; color: var(--soft); }
+footer ul { list-style: none; padding: 0; margin: 0 0 1rem; }
+@media (max-width: 34rem) {
+  .notes li { grid-template-columns: 1fr; }
+  .notes .why { text-align: left; }
+}
+@media (min-width: 68rem) {
+  .wide { width: 62rem; margin-left: -9.25rem; }
+}

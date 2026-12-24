@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outdated Claude Code memory: how to find and fix old notes</title>
+<meta name="description" content="Old notes sound as certain as new ones. How to find them, how to mark a note as replaced, how Eidetic ranks stale notes lower, and what it misses.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/outdated-claude-code-memory/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Outdated Claude Code memory: how to find and fix old notes">
+<meta property="og:description" content="Old notes sound as certain as new ones. How to find them, how to mark a note as replaced, how Eidetic ranks stale notes lower, and what it misses.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/outdated-claude-code-memory/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Eidetic</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>Outdated Claude Code memory: how to find and fix old notes</h1>
+
+<p class="lead"><mark>Correct the old note or delete it.</mark> Do the same with its line in the list <code>MEMORY.md</code>. Claude Code shows when a note was written, but its documentation describes no regular check that the note is still true. If you want to keep the old one as history, write a new note that says what it replaces.</p>
+
+<h2>What makes a note outdated</h2>
+<ul>
+<li><strong>The code changed.</strong> The note names a function, a command or a setting that no longer exists.</li>
+<li><strong>The decision changed.</strong> There is a newer note, but the old one is still there and reads just as certain.</li>
+<li><strong>It was true only for a while.</strong> “The staging server is down” was correct on Tuesday.</li>
+</ul>
+<p>Age alone proves nothing. A note from last year about why you chose a database can still be right, and one from last week can be wrong.</p>
+
+<h2>Find and fix old notes by hand</h2>
+<ol>
+<li><strong>Open the notes.</strong> Type <code>/memory</code> in Claude Code. It lists your <code>CLAUDE.md</code> files and lets you open the notes that Claude has saved. They are plain Markdown; you can edit or delete them.</li>
+<li><strong>Look at the dates.</strong> When Claude writes a note that begins with a head (fields such as <code>name</code> and <code>type</code>), Claude Code records the time there, in the field <code>modified</code>. It says when the note was written, not whether anyone checked it since. This lists the notes of all your projects, oldest first:
+<pre tabindex="0" role="region" aria-label="Command that lists notes by date"><code>grep -rHE "^ *modified:" ~/.claude/projects/*/memory | sort -t: -k3</code></pre></li>
+<li><strong>Let Claude compare them with the code.</strong> For example:
+<pre tabindex="0" role="region" aria-label="Example request to Claude"><code>Read every note in your memory folder for this project.
+Check each one against the code. List those that are wrong
+or that you cannot confirm, with the file that shows it.
+Do not change anything yet.</code></pre></li>
+<li><strong>Read the list, then have the notes corrected.</strong> Claude can be wrong here too. A reason or a preference is often not visible in the code, so “cannot confirm” does not mean “false”.</li>
+</ol>
+<p>For <code>CLAUDE.md</code> and rule files there is a ready command, <code>/doctor prompt-audit</code>, in Claude Code 2.1.283 or newer. It reports outdated and conflicting instructions and changes nothing until you ask. If the file is also <a href="../claude-md-too-long/">too long</a>, start there.</p>
+<p class="soft">Source: <a href="https://code.claude.com/docs/en/memory">How Claude remembers your project</a>, the documentation of Claude Code, read on 24 December 2026.</p>
+<p>With one project and a few dozen notes, doing this now and then is enough. You need no tool.</p>
+
+<h2>Mark a note as replaced</h2>
+<p>Sometimes the old note is worth keeping, for example to remember why you left a solution. Then the new note can say which one it replaces. Claude Code's page about memory does not mention the fields below; without a tool they are only text that Claude may read. <a href="../">Eidetic</a>, the free program this site belongs to, uses them for ranking.</p>
+<pre tabindex="0" role="region" aria-label="Example of a note that replaces another one"><code>---
+name: api-checks-check-auth
+description: API checks go through check_auth
+type: project
+last_verified: 2026-12-24
+supersedes: api-checks-validate-key
+---
+Every API route calls check_auth before it reads the request.
+We replaced validate_key because it did not check expired keys.</code></pre>
+<ul>
+<li><code>supersedes:</code> names the note that is replaced: its <code>name</code>, or its file name without <code>.md</code>. Both notes must belong to the same project.</li>
+<li><code>contradicts:</code> is for a note that you consider wrong but that this one does not replace.</li>
+<li><code>last_verified:</code> is the day on which somebody last checked the note. Eidetic gives the note full weight for 30 days from then, and half after that. Change the date only after a real check.</li>
+</ul>
+<p>Leave the old file as it is. If you edit it later, it counts as newer than its replacement, and Eidetic ignores the mark until you save the new note again. All fields are in <a href="https://github.com/LARIkoz/eidetic/blob/main/docs/MEMORY-SCHEMA.md">the note format</a>.</p>
+
+<h2>What Eidetic does by itself</h2>
+<p>It checks the notes about once a day and moves notes down in the search. The main cases:</p>
+<div class="scroll" tabindex="0" role="region" aria-label="What Eidetic ranks lower">
+<table>
+<thead><tr><th scope="col">Problem</th><th scope="col">Found when</th></tr></thead>
+<tbody>
+<tr><th scope="row">Too old</th><td>Not verified for 60 days (a status or a bug), 90 days (most notes, decisions too) and up to 365 days (a concept). Without <code>last_verified</code> the date of the file counts</td></tr>
+<tr><th scope="row">Dead link</th><td>The note links with <code>[[name]]</code> to another note that is gone</td></tr>
+<tr><th scope="row">Replaced or contradicted</th><td>Another note says so. It must be at least as new and come from an equally trusted source</td></tr>
+</tbody>
+</table>
+</div>
+<p>Age and dead links count only when a second check finds them again, so a passing error does no harm. The check does not change or delete your notes. The summary at a session start begins with the number of problems and up to eight examples.</p>
+
+<h3>What it does not notice</h3>
+<ul>
+<li><strong>A change in the code that no note mentions.</strong> If you rename a function, the old note sinks only with age. Any tool that looks only at dates, links and marks has this gap. Comparing notes with the code, as above, closes it.</li>
+<li><strong>Two notes that disagree without saying so.</strong></li>
+<li><strong>An old rule.</strong> Notes with <code>type: feedback</code>, your corrections, have no age limit. Read those yourself from time to time.</li>
+</ul>
+<p>Lower in the list is also not gone: Claude can still find an old note and believe it. If a note is simply wrong, delete it.</p>
+<p>Eidetic runs on macOS and Linux: <a href="../#install">how to install it</a>. There are other memory tools too: <a href="../claude-code-memory-plugins/">a comparison</a>.</p>
+</main>
+<footer><div class="wrap">
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

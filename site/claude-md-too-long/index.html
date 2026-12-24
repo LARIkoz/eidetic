@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLAUDE.md too long? What to keep and what to move</title>
+<meta name="description" content="Anthropic advises under 200 lines. What belongs in CLAUDE.md, what fits path rules, hooks or notes, and why a longer file does not help.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/claude-md-too-long/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CLAUDE.md too long? What to keep and what to move">
+<meta property="og:description" content="Anthropic advises under 200 lines. What belongs in CLAUDE.md, what fits path rules, hooks or notes, and why a longer file does not help.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/claude-md-too-long/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Eidetic</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>CLAUDE.md too long? What to keep and what to move</h1>
+
+<p class="lead"><mark>Aim for under 200 lines per file.</mark> That is Anthropic's advice: a longer <code>CLAUDE.md</code> takes more context, and Claude follows it less well. Keep what every session needs. Move the rest to a place where it loads only when it is needed.</p>
+
+<h2>How long is too long?</h2>
+<p>200 lines is a target, not a limit. Claude Code still loads a longer file; it skips one above 4&nbsp;MiB. If a file is much too large, <code>/status</code> shows a warning. With a context window of 200,000 tokens, the warning starts at 40,000 characters per file.</p>
+<p><strong>Imports do not save context.</strong> A line such as <code>@docs/style.md</code> makes the file look shorter, but the imported text loads together with it.</p>
+<p class="soft">Source: <a href="https://code.claude.com/docs/en/memory">How Claude remembers your project</a>, the documentation of Claude Code. What this page says about skills and hooks comes from the pages on <a href="https://code.claude.com/docs/en/skills">skills</a> and <a href="https://code.claude.com/docs/en/hooks">hooks</a>. All read on 24 December 2026.</p>
+
+<h2>What to keep</h2>
+<p>Ask of every line: does Claude need this in every session? Good candidates are:</p>
+<ul>
+<li>the commands to build and test;</li>
+<li>conventions that differ from what is usual;</li>
+<li>known pitfalls, and a short reason where it changes what Claude does;</li>
+<li>short rules that always apply, concrete enough to check: “Run <code>npm test</code> before committing”, not “Test your changes”.</li>
+</ul>
+<p>Delete what Claude can see in the code, such as lists of folders and dependencies. If two lines contradict each other, remove one, because Claude may follow either.</p>
+
+<h2>What to move, and where</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="What to move and where">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">When it takes effect</th></tr></thead>
+<tbody>
+<tr><th scope="row">Rules for one part of the code</th><td>A file in <code>.claude/rules/</code> with <code>paths</code></td><td>When Claude reads or edits a matching file. Without <code>paths</code> it loads at every start and saves no context</td></tr>
+<tr><th scope="row">A procedure with several steps</th><td>A skill, <code>.claude/skills/&lt;name&gt;/SKILL.md</code></td><td>Its text loads when you or Claude use it. Until then, normally only its description is in the context</td></tr>
+<tr><th scope="row">Something that must never happen</th><td>A <a href="https://code.claude.com/docs/en/hooks">hook</a></td><td>Before a command or an edit. A <code>PreToolUse</code> hook can block it, whatever Claude decides</td></tr>
+<tr><th scope="row">Reasons and long explanations for the team</th><td>A document in the repository</td><td>When Claude opens it. Name the path in <code>CLAUDE.md</code>, without <code>@</code></td></tr>
+<tr><th scope="row">Your preferences, attempts that failed</th><td>A note: ask Claude to remember it</td><td>When Claude opens the note. It lies on your computer, not in the repository</td></tr>
+</tbody>
+</table>
+</div>
+<p>There is a price: Claude can miss what does not load at the start. So keep in <code>CLAUDE.md</code> what does harm when it is forgotten, even if a hook checks it too.</p>
+
+<h2>A small example</h2>
+<p>This project is invented. Before:</p>
+<pre tabindex="0" role="region" aria-label="Example: CLAUDE.md before"><code># Shop
+- Run `npm test` before committing
+- src/ has the code, tests/ has the tests
+- Every API endpoint checks its input
+- Release: update the changelog, set the tag, build,
+  upload, open the staging page, then tell support
+- Never edit files in db/migrations/
+- Sessions are in Postgres. We tried Redis, but after
+  a restart everybody was logged out</code></pre>
+<p>After:</p>
+<pre tabindex="0" role="region" aria-label="Example: CLAUDE.md after"><code># Shop
+- Run `npm test` before committing
+- Never edit files in db/migrations/
+- Sessions are in Postgres. Why: docs/decisions.md</code></pre>
+<p>The line about the folders is gone, because Claude can see them. The release became a skill. The migrations also got a hook. The story about Redis is in <code>docs/decisions.md</code>. The API rule is now in <code>.claude/rules/api.md</code>:</p>
+<pre tabindex="0" role="region" aria-label="Example: a rule for some files"><code>---
+paths:
+  - "src/api/**/*.ts"
+---
+- Every API endpoint checks its input</code></pre>
+<p>A file this small would not need it, of course. In a long one the steps are the same.</p>
+
+<h2>Let Claude help</h2>
+<p><code>/doctor</code> suggests what to cut from a <code>CLAUDE.md</code> that is in git. <code>/doctor prompt-audit</code>, from version 2.1.283 on, looks for outdated and contradicting instructions, and changes nothing until you ask for it. Afterwards, <code>/context all</code> in a new session shows which files were loaded.</p>
+
+<h2>Where Eidetic fits, and where not</h2>
+<p><a href="../">Eidetic</a> is a free program for macOS and Linux that searches the notes of all your projects. It helps with the last row of the table: when you have many notes, you can search for a reason or a failed attempt.</p>
+<pre tabindex="0" role="region" aria-label="Command"><code>/memory-recall what did we try against slow tests</code></pre>
+<p>Claude can also start this search itself, but do not count on it. A note marked <code>type: feedback</code> is a rule. Eidetic shows it at every start in all projects, at least by name.</p>
+<ul>
+<li>It does not read or change your <code>CLAUDE.md</code>. The cutting is up to you.</li>
+<li>It searches notes, not the documents in your repository.</li>
+<li><strong>It does not save tokens.</strong> It adds its own summary at every start, about 10,000 tokens once you have many notes, more with hundreds of rules.</li>
+<li>It cannot make Claude obey a rule. A hook can block the action.</li>
+<li>It shows rules and recent notes of one project in the others. Do not use it where the work of two clients must never meet.</li>
+</ul>
+<p>If a long <code>CLAUDE.md</code> is your only problem, you do not need Eidetic. The table above is enough. Where the notes are and how they load: <a href="../claude-code-memory/">how Claude Code memory works</a>.</p>
+</main>
+<footer><div class="wrap">
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code memory plugins compared: do you need one?</title>
+<meta name="description" content="Built-in memory, claude-mem, Basic Memory and Eidetic side by side: where notes are stored, what runs in the background, what leaves your computer.">
+<link rel="canonical" href="https://larikoz.github.io/eidetic/claude-code-memory-plugins/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Claude Code memory plugins compared: do you need one?">
+<meta property="og:description" content="Built-in memory, claude-mem, Basic Memory and Eidetic side by side: where notes are stored, what runs in the background, what leaves your computer.">
+<meta property="og:url" content="https://larikoz.github.io/eidetic/claude-code-memory-plugins/">
+<meta property="og:image" content="https://larikoz.github.io/eidetic/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/theme.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../">Eidetic</a>
+  <a href="https://github.com/LARIkoz/eidetic">GitHub</a>
+  <button class="theme" type="button" hidden data-light="Light theme" data-dark="Dark theme">Dark theme</button>
+</div></header>
+<main class="wrap">
+<h1>Claude Code memory plugins compared: do you need one?</h1>
+
+<p class="lead"><mark>Often you need none: for one project, the memory built into Claude Code is enough.</mark> A plugin helps when you want every session recorded, the same notes in several assistants, or one search over many projects. This site belongs to Eidetic, one of the tools compared here, so check what matters to you at the linked sources.</p>
+
+<h2>Side by side</h2>
+<p>With each of them, the notes that Claude reads go to Anthropic as part of your session. The table says what else leaves the computer.</p>
+<div class="scroll wide" tabindex="0" role="region" aria-label="Comparison of four kinds of memory for Claude Code">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col">Built-in memory</th><th scope="col">claude-mem</th><th scope="col">Basic Memory</th><th scope="col">Eidetic</th></tr></thead>
+<tbody>
+<tr><th scope="row">Where notes are stored</th><td>Markdown in <code>~/.claude/projects/</code>, one folder per repository</td><td>SQLite database in <code>~/.claude-mem</code></td><td>Markdown, by default in <code>~/basic-memory</code>, and a local SQLite index</td><td>The same Markdown files as the built-in memory, and a local SQLite index</td></tr>
+<tr><th scope="row">Who writes them</th><td>Claude, when it finds something worth keeping or you ask. You write <code>CLAUDE.md</code></td><td>A second agent takes notes on what your agent does and sums up each session</td><td>You, and your assistant through its tools. A plugin for Claude Code, once set up, also saves a note before the context is compacted</td><td>Claude Code and you. Taking notes from conversations is an option, off at first</td></tr>
+<tr><th scope="row">In the background</th><td>No separate program</td><td>A local service with a web page; updates itself</td><td>A local server that watches the files; updates itself if installed with uv or Homebrew</td><td>A job that indexes and checks notes; updates only when you say so</td></tr>
+<tr><th scope="row">What else leaves the computer</th><td>Its page about memory names nothing. The notes are files on your disk</td><td>Your agent's activity, to the model that takes the notes: by default Claude, on your plan. Anonymous usage data, unless you switch it off. Cloud sync if you choose it</td><td>Anonymous events about its cloud offer and login, unless you switch them off. The notes themselves if you choose the paid cloud</td><td>A question to GitHub about new versions, at most every six hours. With options that are off at first: parts of conversations, notes to be rewritten for the export, or your search query for translation</td></tr>
+<tr><th scope="row">Other agents</th><td>The notes are for Claude Code. Instructions can be shared through <code>AGENTS.md</code></td><td>Codex, Cursor, OpenCode and others are recorded too; some can only search</td><td>Any program that speaks MCP, and ChatGPT through the cloud</td><td>Search only, through MCP</td></tr>
+<tr><th scope="row">Systems</th><td>Those of Claude Code</td><td>macOS, Linux, Windows</td><td>macOS, Linux, Windows</td><td>macOS, Linux</td></tr>
+<tr><th scope="row">Licence</th><td>Part of Claude Code</td><td>Apache-2.0</td><td>AGPL-3.0</td><td>MIT</td></tr>
+</tbody>
+</table>
+</div>
+<p class="soft">As stated by each project, read on 24 December 2026; we did not install the others for this page. Sources: <a href="https://code.claude.com/docs/en/memory">Claude Code</a>; claude-mem <a href="https://github.com/thedotmack/claude-mem#readme">README</a>, <a href="https://docs.claude-mem.ai/installation">installation</a> and <a href="https://docs.claude-mem.ai/configuration">configuration</a>; Basic Memory <a href="https://github.com/basicmachines-co/basic-memory#readme">README</a> and <a href="https://github.com/basicmachines-co/basic-memory/tree/main/plugins/claude-code#readme">Claude Code plugin</a>; <a href="https://github.com/LARIkoz/eidetic#readme">Eidetic</a>. These projects change quickly.</p>
+
+<h2>Which one to choose</h2>
+<h3>None, if</h3>
+<ul>
+<li>you have one project and a short list of notes. <a href="../claude-code-memory/">How the built-in memory works</a>;</li>
+<li>what Claude should know is already in your code, commits and documents. It can read those;</li>
+<li>a rule must never be broken. No memory guarantees that. Use a <a href="https://code.claude.com/docs/en/hooks">hook</a> or a test.</li>
+</ul>
+<h3>claude-mem, if</h3>
+<p>you want a record of every session without doing anything, and a web page to look through it. It also runs on Windows and records other agents too. Eidetic has no web page, does not support Windows, and records no conversations unless you switch that on. In return, a model works beside your session, by default on your Claude plan.</p>
+<h3>Basic Memory, if</h3>
+<p>you want one collection of notes for several assistants, or want to write in it yourself, for example in Obsidian: changes made there count, while Eidetic only exports a copy. Its paid cloud, from $19 a month, adds sync between devices and shared spaces for a team. Eidetic has neither.</p>
+<h3>Eidetic, if</h3>
+<p>you like the notes Claude Code already writes, but have several projects and some notes that are wrong by now. It adds no second collection. It shows your rules and recent notes at each start, searches all projects at once, and ranks old and replaced notes lower. <a href="../outdated-claude-code-memory/">How that works, and what it misses</a>.</p>
+<p>Do not choose it on Windows, for a team, or if the work of two clients must never meet: it shows rules and recent notes of one project in the others. Its automatic note-taking has not been proven in daily use yet.</p>
+<h3>Also worth a look</h3>
+<p><a href="https://github.com/akitaonrails/ai-memory#readme">ai-memory</a> (MIT) records sessions of more than twenty agents into Markdown files kept in git. By its own description it calls no language model by default, lets unused notes fade and flags likely contradictions. You run its server yourself, alone or for a team.</p>
+
+<h2>Before you install any of them</h2>
+<ul>
+<li><strong>Try the built-in memory for a week.</strong> Type <code>/memory</code> and read what Claude has saved. You may find that nothing is missing.</li>
+<li><strong>Start with one.</strong> Each tool that adds text at the session start takes space in Claude's context.</li>
+<li><strong>Read what it sends.</strong> For work under a confidentiality agreement this matters more than any feature.</li>
+<li><strong>Do not expect better answers from more memory alone.</strong> No benchmark shows that Eidetic improves them. More context can also distract.</li>
+</ul>
+</main>
+<footer><div class="wrap">
+<p>Eidetic is open source under the MIT license: <a href="https://github.com/LARIkoz/eidetic">code and documentation on GitHub</a>. This site has no trackers. Claude Code is a product of Anthropic; Eidetic is an independent project.</p>
+</div></footer>
+</body>
+</html>

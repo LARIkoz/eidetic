@@ -35,7 +35,9 @@ You need macOS or Linux, [Claude Code](https://code.claude.com/docs), `git`, `py
 `fastembed` does it download a model:
 
 ```bash
-git clone https://github.com/LARIkoz/eidetic.git && cd eidetic && EIDETIC_EMBED_ENGINE=fastembed bash install.sh
+git clone https://github.com/LARIkoz/eidetic.git &&
+  cd eidetic &&
+  EIDETIC_EMBED_ENGINE=fastembed bash install.sh
 ```
 
 **With semantic search,** which also finds a note by its meaning. On a Mac with Apple Silicon and Python 3.12 or newer
@@ -43,7 +45,9 @@ this downloads a model of about 1.1 GB. On other computers it does the same as t
 semantic search afterwards](docs/settings.md#semantic-search):
 
 ```bash
-git clone https://github.com/LARIkoz/eidetic.git && cd eidetic && bash install.sh
+git clone https://github.com/LARIkoz/eidetic.git &&
+  cd eidetic &&
+  bash install.sh
 ```
 
 The installer asks up to four questions about models; Enter accepts the default. It remembers the answers; to add
@@ -98,7 +102,7 @@ every session start, without a command:
 - your rules, from all projects; when there are too many to quote, the rest at least by name
 - the notes of the current project, as many as fit; those of a project whose path begins the same way, such as `app-two`
   beside `app`, are mixed in
-- notes from other projects changed in the last 14 days
+- the beginnings of notes from other projects changed in the last 14 days, as many as fit
 
 The summary aims at 24,000 characters, about 10,000 tokens, on top of what Claude Code loads. With hundreds of rules it
 gets longer. It can only contain what was written down. Claude Code writes notes by itself, and you can ask it to
@@ -260,6 +264,7 @@ Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c115
 
 ## Documentation
 
+- [Website](https://larikoz.github.io/eidetic/): how the memory of Claude Code works, what to do with a long `CLAUDE.md`, a comparison of memory tools
 - [Settings](docs/settings.md): semantic search, capture, MCP, export, removal
 - [How it works](docs/how-it-works.md): ranking, stale notes, confidence
 - [Topic bases](docs/topic-bases.md): reference libraries per project
