@@ -254,7 +254,8 @@ other settings stay as they are. Use the version from 5.15.0 on: before that, `r
 newer one, run `update.sh` first.
 
 Your notes in `~/.claude/projects/` stay. So do two copies of your settings, which you can delete once Claude Code starts
-as usual: `~/.claude/settings.json.before-rollback` and `~/.claude/settings.json.pre-memory-system`. The folder `~/.claude/memory-system/` stays too, because `memory/` and
+as usual: `~/.claude/settings.json.before-rollback` and `~/.claude/settings.json.pre-memory-system`. The last summary is kept
+as `~/.claude/rules/memory-context.md.before-rollback`, which Claude Code does not load. The folder `~/.claude/memory-system/` stays too, because `memory/` and
 `signals/` inside it can hold notes that belong to no project. Look into them, then delete the folder. If you used
 semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
 

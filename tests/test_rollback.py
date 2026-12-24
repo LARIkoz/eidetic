@@ -67,7 +67,7 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(self.settings.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(Path(str(self.settings) + ".before-rollback").read_text()), now)
         self.assertEqual(self.scripts(), [])
-        self.assertFalse((self.claude / "rules" / "memory-context.md").exists())
+        self.assertEqual([p.name for p in (self.claude / "rules").iterdir()], ["memory-context.md.before-rollback"])
 
     def test_without_an_earlier_settings_file(self):
         self.settings.write_text(json.dumps(self.registered({})))
@@ -194,9 +194,12 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(skill.with_name("SKILL.md.before-eidetic").read_text(), "my own skill")
         self.assertEqual(context.with_name("memory-context.md.before-eidetic").read_text(), "my own rules")
         self.assertEqual([p.name for p in base.parent.iterdir()], ["SKILL.md"])
-        skill.write_text("later")
-        self.assertEqual(self.tool("keep").returncode, 0)
-        self.assertEqual(skill.with_name("SKILL.md.before-eidetic").read_text(), "my own skill")
+        for text in ("later", "later", "my own skill"):
+            skill.write_text(text)
+            self.assertEqual(self.tool("keep").returncode, 0)
+        self.assertEqual(sorted((p.name, p.read_text()) for p in skill.parent.iterdir()), [
+            ("SKILL.md", "my own skill"), ("SKILL.md.before-eidetic", "my own skill"),
+            ("SKILL.md.before-eidetic-2", "later")])
 
     def test_settings_in_front_of_our_command_stay(self):
         def entry(script):
@@ -213,8 +216,11 @@ class RollbackTest(unittest.TestCase):
     def test_a_longer_command_with_the_lifecycle_script_runs_once(self):
         own = {"matcher": "Bash", "hooks": [{"type": "command", "command": "cd ~/.claude/hooks; ./lifecycle-signals.sh"}]}
         now = self.registered({"hooks": {"PostToolUse": [own]}})
-        self.assertEqual(now["hooks"]["PostToolUse"], [own])
+        self.assertEqual([e["matcher"] for e in now["hooks"]["PostToolUse"]], ["Bash", "Write|Edit|MultiEdit"])
+        self.assertEqual(now["hooks"]["PostToolUse"][0], own)
         self.assertEqual(len(now["hooks"]["PostToolUseFailure"]), 1)
+        everything = dict(own, matcher="*")
+        self.assertEqual(self.registered({"hooks": {"PostToolUse": [everything]}})["hooks"]["PostToolUse"], [everything])
 
     def test_a_linked_settings_file_stays_a_link(self):
         real = self.home / "dotfiles.json"

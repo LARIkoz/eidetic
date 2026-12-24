@@ -619,6 +619,16 @@ def _hook_prefix(memory_system: str) -> str:
     return ""
 
 
+def covers(matcher: Any, tool: str) -> bool:
+    """Does a hook entry with this matcher run for the tool? An empty matcher and "*" mean every tool."""
+    if matcher in (None, "", "*"):
+        return True
+    try:
+        return re.fullmatch(str(matcher), tool) is not None
+    except re.error:
+        return False
+
+
 def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> bool:
     """Add/update the dedicated lifecycle hook entries.
 
@@ -630,7 +640,7 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
     hooks = settings.setdefault("hooks", {})
     found = False
     given = ""             # EIDETIC_ settings written in front of our script
-    of_the_user = set()    # events where a longer command of the user starts it already
+    of_the_user = set()    # (event, tool) for which a longer command of the user starts it already
 
     def strip_lifecycle_entries(event_name: str) -> list[Any]:
         nonlocal found, given
@@ -655,7 +665,8 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
                 else:
                     new_hooks.append(hook)
                     if starts_script(command, "lifecycle-signals.sh"):
-                        of_the_user.add(event_name)
+                        of_the_user.update((event_name, tool) for tool in ("Write", "Edit", "MultiEdit", "Bash")
+                                           if covers(entry.get("matcher"), tool))
             if new_hooks:
                 copied = dict(entry)
                 copied["hooks"] = new_hooks
@@ -671,14 +682,13 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
         "timeout": 2,
     }
 
-    if "PostToolUse" not in of_the_user:
-        post_tool.append({"matcher": "Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
-        post_tool.append({"matcher": "Bash", "hooks": [dict(lifecycle_hook)]})
-    hooks["PostToolUse"] = post_tool
-
-    if "PostToolUseFailure" not in of_the_user:
-        post_tool_failure.append({"matcher": "Bash|Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
-    hooks["PostToolUseFailure"] = post_tool_failure
+    for event, entries, matcher in (("PostToolUse", post_tool, "Write|Edit|MultiEdit"),
+                                    ("PostToolUse", post_tool, "Bash"),
+                                    ("PostToolUseFailure", post_tool_failure, "Bash|Write|Edit|MultiEdit")):
+        tools = [tool for tool in matcher.split("|") if (event, tool) not in of_the_user]
+        if tools:
+            entries.append({"matcher": "|".join(tools), "hooks": [dict(lifecycle_hook)]})
+        hooks[event] = entries
     return found
 
 

@@ -29,8 +29,10 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}"
         r"|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|pa-[A-Za-z0-9_-]{30,})")),
     ("SECRET", re.compile(
-        r"(?i)(?P<keep>\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd|token)"
-        r"[\"']?\s*[:=]\s*)[\"']?[^\s,;'\"]{6,}[\"']?")),
+        r"(?i)(?P<keep>\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|passphrase|password|passwd|pwd|token"
+        r"|\u043f\u0430\u0440\u043e\u043b\u044c|\u0442\u043e\u043a\u0435\u043d)\\?[\"']?\s*[:=]\s*)"
+        # in quotes: all of it, spaces and short words too; \" is a quote inside JSON
+        r"(?:\\?\"[^\"\n]{1,300}\"|\\?'[^'\n]{1,300}'|[\"']?[^\s,;'\"]{6,}[\"']?)")),
     ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("PHONE", re.compile(r"(?<![\w+])\+\d[\d\s().-]{7,}\d(?!\w)")),
     ("IP", re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")),

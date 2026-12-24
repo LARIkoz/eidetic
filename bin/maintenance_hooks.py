@@ -211,8 +211,24 @@ def generated_context(path):
         return False
 
 
+def free_name(path, ending):
+    """Where a copy of this file goes: never onto an earlier copy. None if one with the same content is there."""
+    with open(path, "rb") as f:
+        content = f.read()
+    number = 1
+    while True:
+        name = path + ending + ("" if number == 1 else "-" + str(number))
+        if not os.path.lexists(name):
+            return name
+        if os.path.isfile(name):
+            with open(name, "rb") as f:
+                if f.read() == content:
+                    return None
+        number += 1
+
+
 def keep(memory_system=""):
-    """A copy of what install and update write over though it is not provably ours. The first copy stays."""
+    """A copy of what install and update write over though it is not provably ours."""
     base = os.path.expanduser("~/.claude/")
     context = base + "rules/memory-context.md"
     mine = [path for path in (base + "skills/memory-recall/SKILL.md", base + "skills/eidetic-base/SKILL.md")
@@ -220,8 +236,8 @@ def keep(memory_system=""):
     if os.path.isfile(context) and not generated_context(context):
         mine.append(context)
     for path in mine:
-        copy = path + ".before-eidetic"
-        if os.path.isfile(path) and not os.path.lexists(copy):
+        copy = free_name(path, ".before-eidetic") if os.path.isfile(path) else None
+        if copy:
             shutil.copy2(path, copy)
             print("   {} is not from Eidetic or was changed; a copy stays beside it: {}".format(
                 path, os.path.basename(copy)))
@@ -323,7 +339,8 @@ def rollback(memory_system=""):
                   "this is its copy. To have it back, rename it to {0} and add its entry in settings.json.".format(name))
     context = os.path.expanduser("~/.claude/rules/memory-context.md")
     if generated_context(context):
-        os.unlink(context)
+        # Out of the way, not deleted: somebody may have written into it. Claude Code loads only *.md.
+        os.replace(context, free_name(context, ".before-rollback") or context + ".before-rollback")
     elif os.path.lexists(context):
         print("  Kept ~/.claude/rules/memory-context.md: Eidetic did not generate it")
 

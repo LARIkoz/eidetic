@@ -562,7 +562,8 @@ spool_signals() {
     chmod 700 "$SPOOL_DIR" 2>/dev/null || true
     # Under its final name only when complete: another run may be reading the spool.
     local part="$SPOOL_DIR/$(date +%s)-$$"
-    printf '%s\n' "$RESULT" > "$part.part" 2>/dev/null && mv -f "$part.part" "$part.txt" || return 1
+    # The first line names the project: another one's session may file these.
+    printf '#project %s\n%s\n' "$PROJECT_DIR" "$RESULT" > "$part.part" 2>/dev/null && mv -f "$part.part" "$part.txt" || return 1
 }
 
 if [ -f "$LOCK_RUNNER" ]; then
@@ -575,27 +576,26 @@ if [ -f "$LOCK_RUNNER" ]; then
             spooled=$(find "$spool_dir" -maxdepth 1 -type f -name "*.txt" 2>/dev/null | sort)
         fi
         if [ -n "$spooled" ]; then
-            # One stream: spooled signals (oldest first, 20 at a time) + this
-            # session on stdin. A file goes only after it was read completely and
-            # compound ran; one that cannot be read stays and holds up nobody.
-            batch=""
-            taken=""
+            # Spooled signals first (oldest first, 20 at a time), each to its own
+            # project. A file goes only after it was read completely and compound
+            # ran; one that cannot be read stays and holds up nobody.
             count=0
             while IFS= read -r f; do
                 [ "$count" -lt 20 ] || break
                 part=$(cat "$f" 2>/dev/null) || continue
-                batch="$batch$part
-"
-                taken="$taken$f
-"
+                project="$3"   # files of earlier versions do not name one
+                if [ "${part#"#project "}" != "$part" ]; then
+                    project="${part%%"$5"*}"
+                    project="${project#"#project "}"
+                    part="${part#*"$5"}"
+                fi
+                printf "%s\n" "$part" | python3 "$2" "$project" 2>/dev/null || exit 1
+                rm -f "$f"
                 count=$((count + 1))
             done <<< "$spooled"
-            { printf "%s" "$batch"; cat; } | python3 "$2" "$3" 2>/dev/null || exit 1
-            printf "%s" "$taken" | while IFS= read -r f; do rm -f "$f"; done
-            exit 0
         fi
         python3 "$2" "$3" 2>/dev/null
-    ' _ "$INDEX" "$COMPOUND" "$PROJECT_DIR" "$SPOOL_DIR" || LOCK_RC=$?
+    ' _ "$INDEX" "$COMPOUND" "$PROJECT_DIR" "$SPOOL_DIR" $'\n' || LOCK_RC=$?
     # Busy or failed: the signals wait in the spool. No room for them either: the
     # runner keeps the conversation and reads it again.
     [ "$LOCK_RC" -eq 0 ] || spool_signals || exit 75

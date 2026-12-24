@@ -50,6 +50,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -59,7 +60,7 @@ import time
 import urllib.error
 import urllib.request
 
-from maintenance_hooks import capture_choice, local_capture
+from maintenance_hooks import capture_choice, free_name, local_capture
 
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
@@ -988,6 +989,12 @@ def command_agent(root, install):
     if os.path.lexists(path) and not our_agent(path):
         print("{} is not from Eidetic and stays as it is; no LaunchAgent of Eidetic".format(path))
         return 0
+    if path.exists() and plistlib.loads(path.read_bytes()) != agent_definition(root):
+        # Changed by hand, or from another version: it goes aside, launchd reads only *.plist.
+        aside = free_name(str(path), ".before-eidetic")
+        if aside:
+            shutil.copy2(path, aside)
+            print("{} was changed or is from another version; a copy stays: {}".format(path, os.path.basename(aside)))
     launchctl("bootout", domain + "/" + LABEL)
     if not install:
         if path.exists():

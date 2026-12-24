@@ -29,6 +29,7 @@ All notable changes to Eidetic are documented here.
 - *Fix: nothing goes to an outside model unredacted.* Keys, tokens, e-mail addresses and similar data are now taken out of
   the conversations read by automatic capture, of the notes in the Obsidian export with polishing, and of a query
   translated by `cli`. Until now only the check of a filed note did so.
+- *Fix: lessons that had to wait were filed under the project of the next conversation.* Now they go to their own.
 - *Fix: an index built through the engine API with `mlx` was never searched.* `Index.stamp()` now records the engine.
 - The messages of the topic bases name `eidetic-base`, the command that exists. The experimental route to a model of your
   own has neutral setting names (`EIDETIC_LOCAL_URL`, `EIDETIC_LOCAL_TOKEN`, the choice `local`); the earlier ones go on

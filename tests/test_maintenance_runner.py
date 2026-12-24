@@ -639,11 +639,14 @@ class SignalsTest(Base):
         spool = self.root / "signals-spool"
         for i in range(24):
             (spool / "{}-1.txt".format(i)).write_text("Decision: old signal {}.\n".format(i))
+        self.assertTrue(all(p.read_text().startswith("#project ") for p in spool.iterdir() if "-1.txt" not in p.name))
         with mock.patch.dict(os.environ, {"EIDETIC_SPOOL_MAX": "26"}):
             self.assertEqual((run(), run()), (0, 75))     # 26 are kept, a 27th is not accepted
         self.assertEqual(len(list(spool.iterdir())), 26)
         filed = self.root / "filed"
-        self.fake_program("compound.py", "import sys\nopen(%r, 'a').write(sys.stdin.read())\n" % str(filed))
+        self.fake_program("compound.py", "import sys\nopen(%r, 'a').write(sys.argv[1] + '|' + sys.stdin.read())\n"
+                          % str(filed))
+        (spool / "00-other.txt").write_text("#project /another/project\nDecision: of the other.\nRule: too.\n")
         damaged = spool / "00-damaged.txt"
         damaged.symlink_to(self.root / "not there")       # cannot be read: stays, holds up nobody
         kept = spool / "00-kept.txt"
@@ -658,6 +661,8 @@ class SignalsTest(Base):
         os.replace(kept, self.root / "kept")
         os.replace(damaged, self.root / "damaged")
         self.assertEqual([filed.read_text().count("old signal %d." % i) for i in range(24)], [1] * 24)
+        self.assertIn("/another/project|Decision: of the other.\nRule: too.\n", filed.read_text())
+        self.assertNotIn("#project", filed.read_text())
         self.assertEqual(list(spool.iterdir()), [])
         self.fake_program("compound.py", "raise SystemExit(1)\n")
         self.assertEqual(run(), 0)
@@ -1323,8 +1328,14 @@ class AgentTest(Base):
             for install in (True, False):
                 runner.command_agent(self.root, install)
         self.assertEqual(path.read_bytes(), before)
-        path.write_bytes(plistlib.dumps(runner.agent_definition(self.root)))
+        changed = dict(runner.agent_definition(self.root), StartInterval=3600)
+        path.write_bytes(plistlib.dumps(changed))
         self.assertTrue(runner.our_agent(path))
+        with mock.patch.object(runner, "real_home", return_value=True), mock.patch.object(sys, "platform", "darwin"), \
+                mock.patch.object(runner, "launchctl"):
+            runner.command_agent(self.root, False)
+        self.assertFalse(path.exists())
+        self.assertEqual(plistlib.loads(path.with_name(path.name + ".before-eidetic").read_bytes()), changed)
 
     def test_foreign_home_never_reaches_launchd(self):
         with mock.patch.object(runner, "launchctl", side_effect=AssertionError("launchctl called")):
