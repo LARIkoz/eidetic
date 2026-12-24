@@ -914,6 +914,7 @@ jobs:
           export CLAUDE_ENV_LOG="$tmp/claude-env.log"
           export CODEX_RAN="$tmp/codex-ran"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
@@ -965,6 +966,7 @@ jobs:
           export EIDETIC_MEMORY_SYSTEM="$tmp/custom-memory-system"
           export COMPOUND_LOG="$tmp/compound.log"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
@@ -1033,6 +1035,7 @@ jobs:
           export CLAUDE_RAN="$tmp/claude-ran"
           export COMPOUND_LOG="$tmp/compound.log"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
@@ -1083,6 +1086,7 @@ jobs:
           export EIDETIC_MEMORY_SYSTEM="$tmp/custom-memory-system"
           export COMPOUND_LOG="$tmp/compound.log"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
@@ -1155,6 +1159,7 @@ jobs:
           export COMPOUND_LOG="$tmp/compound.log"
           export CODEX_RAN="$tmp/codex-ran"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
@@ -1220,6 +1225,7 @@ jobs:
           export COMPOUND_LOG="$tmp/compound.log"
           export CODEX_ARG_LOG="$tmp/codex-args.log"
           mkdir -p "$HOME" "$EIDETIC_MEMORY_SYSTEM/bin" "$tmp/fakebin"
+          cp bin/egress_redact.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           cat > "$EIDETIC_MEMORY_SYSTEM/bin/index.sh" << 'EOF'
           #!/bin/bash
           exit 0
