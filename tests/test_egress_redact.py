@@ -34,7 +34,10 @@ class RedactTest(unittest.TestCase):
                      "clientSecret: 'my dog'", "AWS_SECRET_ACCESS_KEY=dog/brown+1", "SECRET_KEY = 'my dog'",
                      '"dbPassword": "my dog"', "os.environ['DB_PASSWORD'] = 'my dog'", "private_key: dogdogdog",
                      "'password' => 'my dog'", "tool --password 'my dog' x", "tool --api-key browndog x",
-                     "session_token=dogdogdog", 'user_passwords: "my dog"'):
+                     "session_token=dogdogdog", 'user_passwords: "my dog"', "password_confirmation='my dog'",
+                     "DB_PASSWORD_PROD=dog", "password=dog", "pwd: dog", '"secret_v2": "dog"', "passwordConfirm: dog,",
+                     "psql --db-password dog -h x", "tool --client-secret='my dog'", "keytool -storepass dogdogdog -v",
+                     'tool --db-password "my dog" -v', "tool --auth-token dog"):
             out = egress_redact.redact(text)
             self.assertIn("[REDACTED-SECRET]", out)
             self.assertNotIn("dog", out)

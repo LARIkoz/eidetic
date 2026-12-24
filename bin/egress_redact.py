@@ -15,6 +15,17 @@ import re
 
 _PLACEHOLDER = "[REDACTED-{}]"
 
+# A credential is known by its name: DB_PASSWORD="...", clientSecret: '...', AWS_SECRET_ACCESS_KEY=...,
+# password_confirmation=..., --db-password .... Any part of the name counts; too much is better than too little.
+_NAMED = (r"(?:(?:api|access|private|signing|encryption)[_-]?key|secret|passphrase|password|passwd|pwd|credential"
+          r"|\u043f\u0430\u0440\u043e\u043b\u044c)")
+# These also stand in ordinary text (pass: 19, tokens: 512), so a short bare value stays.
+_MAYBE = r"(?:token|(?<![a-z])pass|\u0442\u043e\u043a\u0435\u043d)"
+_IS = r"\\?[\"']?\]?\s*[:=]{1,2}>?\s*"
+# In quotes: all of it, spaces, short words and escaped quotes too. First a value between \" and \"
+# (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line.
+_QUOTED = (r"(?:\\(?P<q>[\"']).*?(?<!\\)\\(?P=q)|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*")
+
 # Order matters: whole blocks and credential-bearing URLs first, so a later, looser
 # pattern cannot split them.
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -28,16 +39,11 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
         r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}"
         r"|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|pa-[A-Za-z0-9_-]{30,})")),
-    ("SECRET", re.compile(
-        # The name may have parts before and behind the word: DB_PASSWORD, clientSecret, AWS_SECRET_ACCESS_KEY.
-        r"(?i)(?P<keep>(?:(?:api|access|private|signing|encryption)[_-]?key|secret|passphrase|password|passwd|pwd|token"
-        r"|credential|(?<![a-z])pass|\u043f\u0430\u0440\u043e\u043b\u044c|\u0442\u043e\u043a\u0435\u043d)s?"
-        r"(?:[_-]?(?:access[_-]?)?key|[_-]?value)?(?:\\?[\"']?\]?\s*[:=]{1,2}>?\s*|(?<=--password)\s+|(?<=--token)\s+"
-        r"|(?<=--api-key)\s+|(?<=--secret)\s+))"
-        # In quotes: all of it, spaces, short words and escaped quotes too. First a value between \" and \"
-        # (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line.
-        r"(?:\\([\"']).*?(?<!\\)\\\2|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*|[^\s,;'\"]{6,})")),
-    ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("SECRET", re.compile(r"(?i)(?P<keep>" + _NAMED + r"[\w-]{0,40}" + _IS + ")" + _QUOTED + r"|[^\s,;'\"]+)")),
+    ("SECRET", re.compile(r"(?i)(?P<keep>" + _MAYBE + r"[\w-]{0,40}" + _IS + ")" + _QUOTED + r"|[^\s,;'\"]{6,})")),
+    ("SECRET", re.compile(r"(?i)(?P<keep>(?<![\w-])--?[\w-]{0,40}(?:" + _NAMED + r"|token|pass)[\w-]{0,40}[ \t]+)"
+                          + _QUOTED + r"|(?!-)[^\s'\"]+)")),
+    ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}\b")),
     ("PHONE", re.compile(r"(?<![\w+])\+\d[\d\s().-]{7,}\d(?!\w)")),
     ("IP", re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")),
     ("SECRET", re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{48,}={0,2}(?![A-Za-z0-9+/=_-])")),
