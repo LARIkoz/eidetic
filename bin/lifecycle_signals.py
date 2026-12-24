@@ -626,12 +626,14 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
     newly appended. Other hook entries are preserved.
     """
 
-    from maintenance_hooks import ours_alone
+    from maintenance_hooks import ours_alone, own_settings, starts_script
     hooks = settings.setdefault("hooks", {})
     found = False
+    given = ""             # EIDETIC_ settings written in front of our script
+    of_the_user = set()    # events where a longer command of the user starts it already
 
     def strip_lifecycle_entries(event_name: str) -> list[Any]:
-        nonlocal found
+        nonlocal found, given
         entries = hooks.setdefault(event_name, [])
         if not isinstance(entries, list):
             hooks[event_name] = entries = []
@@ -649,28 +651,33 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
                 command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
                 if ours_alone(command, memory_system) and "lifecycle-signals.sh" in command:
                     found = True
+                    given = given or own_settings(command, memory_system)
                 else:
                     new_hooks.append(hook)
+                    if starts_script(command, "lifecycle-signals.sh"):
+                        of_the_user.add(event_name)
             if new_hooks:
                 copied = dict(entry)
                 copied["hooks"] = new_hooks
                 kept_entries.append(copied)
         return kept_entries
 
+    post_tool = strip_lifecycle_entries("PostToolUse")
+    post_tool_failure = strip_lifecycle_entries("PostToolUseFailure")
     lifecycle_hook = {
         "type": "command",
-        "command": _hook_prefix(memory_system) + "~/.claude/hooks/lifecycle-signals.sh",
+        "command": _hook_prefix(memory_system) + given + "~/.claude/hooks/lifecycle-signals.sh",
         # Claude Code hook timeout is in seconds in the current hooks docs.
         "timeout": 2,
     }
 
-    post_tool = strip_lifecycle_entries("PostToolUse")
-    post_tool.append({"matcher": "Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
-    post_tool.append({"matcher": "Bash", "hooks": [dict(lifecycle_hook)]})
+    if "PostToolUse" not in of_the_user:
+        post_tool.append({"matcher": "Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
+        post_tool.append({"matcher": "Bash", "hooks": [dict(lifecycle_hook)]})
     hooks["PostToolUse"] = post_tool
 
-    post_tool_failure = strip_lifecycle_entries("PostToolUseFailure")
-    post_tool_failure.append({"matcher": "Bash|Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
+    if "PostToolUseFailure" not in of_the_user:
+        post_tool_failure.append({"matcher": "Bash|Write|Edit|MultiEdit", "hooks": [dict(lifecycle_hook)]})
     hooks["PostToolUseFailure"] = post_tool_failure
     return found
 

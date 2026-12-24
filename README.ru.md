@@ -220,7 +220,7 @@ bash ~/.claude/memory-system/bin/maintenance.sh capture on     # or: capture off
 
 - `~/.claude/memory-system/`: сама программа, её индекс и логи
 - `~/.claude/settings.json`: записи для четырёх хуков; рядом лежит копия, сделанная перед последним запуском установщика
-- `~/.claude/hooks/`: четыре скрипта. Если у вас уже есть скрипт с таким именем, установщик остановится и ничего не изменит
+- `~/.claude/hooks/`: четыре скрипта. Если у вас уже есть скрипт с таким именем или вы изменили один из наших, установщик остановится и ничего не изменит
 - `~/.claude/rules/memory-context.md`: готовый контекст, который загружает Claude Code
 - `~/.claude/skills/`: скиллы `memory-recall` и `eidetic-base`
 - на macOS ещё LaunchAgent `com.eidetic.maintenance`, который каждые 5 минут проверяет, есть ли работа

@@ -12,6 +12,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "bin"))
 from maintenance_hooks import SCRIPTS
+from our_files import shipped
 
 OWN = {"type": "command", "command": "~/bin/my-own.sh"}
 
@@ -25,9 +26,9 @@ class RollbackTest(unittest.TestCase):
         shutil.copytree(REPO / "bin", self.root / "bin")
         (self.claude / "hooks").mkdir()
         (self.claude / "rules").mkdir()
-        (self.claude / "rules" / "memory-context.md").write_text("context")
+        (self.claude / "rules" / "memory-context.md").write_text("# Memory Context (auto-generated)\ncontext")
         for name in SCRIPTS:
-            (self.claude / "hooks" / name).write_text("#!/bin/bash\n# Eidetic\n")
+            shutil.copy(REPO / "hooks" / name, self.claude / "hooks" / name)
         self.settings = self.claude / "settings.json"
 
     def tool(self, *args):
@@ -110,7 +111,7 @@ class RollbackTest(unittest.TestCase):
             now = self.registered(json.loads(json.dumps(own)))
             commands = [h["command"] for e in now["hooks"]["Stop"] for h in e["hooks"]]
             self.assertIn(command, commands)
-            if script and "hooks/" + script in command:   # it runs once, not twice
+            if script:   # it runs once, not twice
                 self.assertEqual(sum(script in c for c in commands), 1, commands)
             self.settings.write_text(json.dumps(now))
             result = self.rollback()
@@ -130,6 +131,9 @@ class RollbackTest(unittest.TestCase):
         done = self.tool("check")
         self.assertEqual(done.returncode, 1)
         self.assertIn("session-signals.sh", done.stderr)
+        mine.write_text("#!/bin/bash\n# companion of Eidetic, works with ~/.claude/memory-system\necho mine\n")
+        self.assertEqual(self.tool("check").returncode, 1)
+        mine.write_text("#!/bin/bash\necho mine\n")
         shutil.rmtree(self.root)
         env = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
         done = subprocess.run(["bash", str(REPO / "install.sh")], cwd=str(REPO), text=True, capture_output=True,
@@ -139,15 +143,78 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(mine.read_text(), "#!/bin/bash\necho mine\n")
         self.assertFalse(self.root.exists() or self.settings.exists())
 
-    def test_what_an_earlier_version_replaced_comes_back(self):
+    def test_what_an_earlier_version_replaced_is_named(self):
         self.settings.write_text("{}")
         hooks = self.claude / "hooks"
         (hooks / "session-signals.sh.bak").write_text("echo mine\n")
-        (hooks / "lifecycle-signals.sh.bak").write_text("# Eidetic, older\n")
-        (hooks / "semantic-maintenance.sh").write_text("echo put here later by the user\n")
-        self.assertEqual(self.rollback().returncode, 0)
-        self.assertEqual(self.scripts(), ["lifecycle-signals.sh.bak", "semantic-maintenance.sh", "session-signals.sh"])
-        self.assertEqual((hooks / "session-signals.sh").read_text(), "echo mine\n")
+        shutil.copy(REPO / "hooks/lifecycle-signals.sh", hooks / "lifecycle-signals.sh.bak")
+        done = self.rollback()
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(self.scripts(), ["lifecycle-signals.sh.bak", "session-signals.sh.bak"])
+        self.assertIn("Kept ~/.claude/hooks/session-signals.sh.bak", done.stdout)
+        self.assertNotIn("lifecycle-signals.sh.bak", done.stdout)
+
+    def test_only_what_we_shipped_is_taken_out(self):
+        """A script that merely mentions Eidetic, or one of ours that was edited, stays with its entry."""
+        hooks = self.claude / "hooks"
+        companion = "#!/bin/bash\n# companion of Eidetic, works with ~/.claude/memory-system\necho mine\n"
+        edited = (REPO / "hooks/smart-memory-inject.sh").read_text() + "echo added\n"
+        absolute = {"type": "command", "command": str(hooks / "session-signals.sh")}
+        (hooks / "session-signals.sh").write_text(companion)
+        (hooks / "smart-memory-inject.sh").write_text(edited)
+        context = self.claude / "rules/memory-context.md"
+        context.write_text("my own rules\n")
+        for settings in ({}, {"hooks": {"Stop": [{"hooks": [absolute]}]}}):
+            self.settings.write_text(json.dumps(settings))
+            done = self.rollback()
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(json.loads(self.settings.read_text()), settings)
+            self.assertEqual(self.scripts(), ["session-signals.sh", "smart-memory-inject.sh"])
+            self.assertEqual((hooks / "session-signals.sh").read_text(), companion)
+            self.assertEqual((hooks / "smart-memory-inject.sh").read_text(), edited)
+            self.assertEqual(context.read_text(), "my own rules\n")
+            for name in ("hooks/session-signals.sh", "hooks/smart-memory-inject.sh", "rules/memory-context.md"):
+                self.assertIn("Kept ~/.claude/" + name, done.stdout)
+
+    def test_every_shipped_file_is_on_the_list(self):
+        for path in [REPO / "hooks" / name for name in SCRIPTS] + sorted((REPO / "skill").rglob("SKILL.md")):
+            self.assertTrue(shipped(path.read_bytes()), "add `shasum -a 256 {}` to bin/our_files.py".format(path))
+
+    def test_a_copy_of_what_install_writes_over(self):
+        skill = self.claude / "skills/memory-recall/SKILL.md"
+        base = self.claude / "skills/eidetic-base/SKILL.md"
+        for path in (skill, base):
+            path.parent.mkdir(parents=True)
+        skill.write_text("my own skill")
+        text = (REPO / "skill/eidetic-base/SKILL.md").read_text()
+        base.write_text(text.replace("~/.claude/memory-system", "'/opt/my memory'"))   # as install.sh writes it
+        context = self.claude / "rules/memory-context.md"
+        context.write_text("my own rules")
+        self.assertEqual(self.tool("keep", "/opt/my memory").returncode, 0)
+        self.assertEqual(skill.with_name("SKILL.md.before-eidetic").read_text(), "my own skill")
+        self.assertEqual(context.with_name("memory-context.md.before-eidetic").read_text(), "my own rules")
+        self.assertEqual([p.name for p in base.parent.iterdir()], ["SKILL.md"])
+        skill.write_text("later")
+        self.assertEqual(self.tool("keep").returncode, 0)
+        self.assertEqual(skill.with_name("SKILL.md.before-eidetic").read_text(), "my own skill")
+
+    def test_settings_in_front_of_our_command_stay(self):
+        def entry(script):
+            return {"hooks": [{"type": "command", "command": "EIDETIC_SIGNALS=0 ~/.claude/hooks/" + script}]}
+        now = self.registered({"hooks": {"Stop": [entry("session-signals.sh")],
+                                         "SessionStart": [entry("smart-memory-inject.sh")],
+                                         "PostToolUse": [dict(entry("lifecycle-signals.sh"), matcher="Bash")]}},
+                              "/opt/other/memory")
+        commands = [h["command"] for event in now["hooks"].values() for e in event for h in e["hooks"]]
+        kept = [c for c in commands if c.startswith("EIDETIC_MEMORY_SYSTEM=/opt/other/memory EIDETIC_SIGNALS=0 ~/")]
+        self.assertEqual(len(kept), 5, commands)
+        self.assertEqual(self.registered(json.loads(json.dumps(now)), "/opt/other/memory"), now)
+
+    def test_a_longer_command_with_the_lifecycle_script_runs_once(self):
+        own = {"matcher": "Bash", "hooks": [{"type": "command", "command": "cd ~/.claude/hooks; ./lifecycle-signals.sh"}]}
+        now = self.registered({"hooks": {"PostToolUse": [own]}})
+        self.assertEqual(now["hooks"]["PostToolUse"], [own])
+        self.assertEqual(len(now["hooks"]["PostToolUseFailure"]), 1)
 
     def test_a_linked_settings_file_stays_a_link(self):
         real = self.home / "dotfiles.json"

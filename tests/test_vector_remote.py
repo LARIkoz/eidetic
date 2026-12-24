@@ -89,6 +89,12 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual((rows[3], rows[4]), (vector("n d h FOUR"), vector("n d h FIVE")))
         self.asked = []
         self.assertEqual((self.run_remote(), self.asked), (0, []))   # nothing new asks nobody
+        with mock.patch.object(vector_remote, "doubted", return_value=True):   # only a comparison ends the doubt
+            self.assertEqual((self.run_remote(), len(self.asked)), (0, 3))
+            self.change = lambda answer: dict(answer, vectors=[
+                [key, base64.b64encode(vector("other")).decode()] for key, _ in answer["vectors"]])
+            self.assertEqual(self.run_remote(), 1)
+        self.assertIn(vector_remote.DIFFERENT, self.said)
 
     def test_a_given_vector_never_loads_the_model(self):
         with mock.patch.object(embed, "embed_query_texts", side_effect=AssertionError("no model here")):
@@ -284,7 +290,7 @@ class QuestionTest(unittest.TestCase):
 
     def test_no_question_to_a_machine_that_gives_other_vectors(self):
         (self.root / ".maintenance-state.json").write_text(json.dumps({"remote": {
-            "failures": 1, "error": "exit 1: " + vector_remote.DIFFERENT}}))
+            "failures": 1, "error": "exit 75: busy", "doubted": True}}))
         names, reason = self.search("полосатая lizard")
         self.assertEqual(names, ["lizard"])
         self.assertIn("different vectors", reason)
@@ -358,6 +364,13 @@ class ScheduleTest(unittest.TestCase):
         self.result = (1, "the other machine gives different vectors for known texts")
         self.assertEqual([self.at(h) for h in (0, 0.2, 0.3, 0.5)], [["remote"], ["remote"], [], ["remote"]])
         self.assertTrue(runner.status(self.root, self.now + 1800)[1])
+        self.assertTrue(vector_remote.doubted(self.root))
+        self.result = (75, "busy")
+        self.at(9)
+        self.assertTrue(vector_remote.doubted(self.root))
+        self.result = (0, "")
+        self.at(12)
+        self.assertFalse(vector_remote.doubted(self.root))
 
     def test_a_store_that_is_missing_or_far_behind_goes_on_soon(self):
         self.gap = (9000, 8000)

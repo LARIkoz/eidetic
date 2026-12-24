@@ -369,15 +369,18 @@ fi
 # do not fall back to raw tail; raw tool output is not safe extractor input.
 # Secrets and personal data are taken out here, once for every route: whatever model
 # answers, it is outside this machine. No redaction, no extraction.
-if ! PYTHONPATH="$MEMORY_SYSTEM/bin" python3 -c "import egress_redact" 2>/dev/null; then
+# -I, and our folder first in sys.path: a file of the same name in the folder of the
+# project must not take its place.
+if ! python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import egress_redact" "$MEMORY_SYSTEM/bin" 2>/dev/null; then
     signal_log "route=none status=failed reason=no-redaction"
     exit 75
 fi
-EXCERPT=$(PYTHONPATH="$MEMORY_SYSTEM/bin" python3 - "$TRANSCRIPT" << 'PYEOF' 2>/dev/null || true
+EXCERPT=$(python3 -I - "$TRANSCRIPT" "$MEMORY_SYSTEM/bin" << 'PYEOF' 2>/dev/null || true
 import json
 import os
 import sys
 
+sys.path.insert(0, sys.argv[2])
 from egress_redact import redact
 
 path = sys.argv[1]

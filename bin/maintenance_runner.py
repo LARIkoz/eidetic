@@ -410,12 +410,15 @@ def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE
     except Exception as exc:
         code, line = 1, "{}: {}".format(type(exc).__name__, exc)[:160]
     if code == 0:
+        record.pop("doubted", None)
         record.update(failures=0, next_try=0, error="", covers=started, last_ok=time.time(),
                       note=line[len(NOTE):] if line.startswith(NOTE) else "", failing_since=0)
         record.update(on_success or {})
     else:
         if code == NO_ACCESS:
             wait = BACKOFF[-1]
+        if "different vectors" in line:   # vector_remote.DIFFERENT; doubted() reads this
+            record["doubted"] = True
         if code == 75 and refused_wait:
             wait = refused_wait
             record["refused"] = line
@@ -954,6 +957,15 @@ def agent_definition(root):
             "StandardErrorPath": str(root / "maintenance-last.err")}
 
 
+def our_agent(path):
+    try:
+        found = plistlib.loads(path.read_bytes())
+        program = found["ProgramArguments"]
+        return found["Label"] == LABEL and program[0] == "/bin/bash" and program[1].endswith("/bin/maintenance.sh")
+    except Exception:   # unreadable, or another shape: not provably ours
+        return False
+
+
 def launchctl(*arguments):
     return subprocess.run(["/bin/launchctl", *arguments], capture_output=True,
                           text=True, timeout=30)
@@ -972,6 +984,9 @@ def command_agent(root, install):
     if (install and path.exists() and path.read_bytes() == content
             and launchctl("print", domain + "/" + LABEL).returncode == 0):
         print("LaunchAgent already loaded")
+        return 0
+    if os.path.lexists(path) and not our_agent(path):
+        print("{} is not from Eidetic and stays as it is; no LaunchAgent of Eidetic".format(path))
         return 0
     launchctl("bootout", domain + "/" + LABEL)
     if not install:

@@ -1,9 +1,11 @@
 """Our hooks in ~/.claude: registration by install/update, and the way back.
 
 A hook that only mentions one of our names belongs to the user: a longer command
-line, a wrapper, a script of the same name. Such things are never changed.
+line, a wrapper, a script of the same name. Such things are never changed. A file is
+ours only if its content is a version Eidetic has shipped (our_files.py); in doubt
+it stays, and the output names it.
 
-Usage: maintenance_hooks.py check | register [memory system] | rollback [memory system]
+Usage: maintenance_hooks.py check | keep | register | rollback   [memory system]
 """
 
 import json
@@ -105,12 +107,25 @@ def ours_alone(command, memory_system=""):
     return not at or all(re.fullmatch(r"&|\d?>>?(&\d|/dev/null)?|/dev/null", word) for word in words[at[0] + 1:])
 
 
+def own_settings(command, memory_system=""):
+    """The EIDETIC_ settings somebody wrote in front of our script, to be kept; the folder is set by us."""
+    given = _owned_command(command, memory_system, SCRIPTS)[1]
+    return "".join(item + " " for item in given if not item.startswith("EIDETIC_MEMORY_SYSTEM="))
+
+
 def _commands(entries):
     for entry in entries if isinstance(entries, list) else []:
         hooks = entry.get("hooks") if isinstance(entry, dict) else None
         for hook in hooks if isinstance(hooks, list) else []:
             if isinstance(hook, dict):
                 yield hook, str(hook.get("command", ""))
+
+
+def starts_script(command, script):
+    """True when a command of any length starts our script: by its path, or after `cd ~/.claude/hooks`."""
+    name = re.escape(script) + r"(?![\w.-])"
+    return bool(re.search("hooks/" + name, command)
+                or "/hooks" in command and re.search(r"(?:^|[\s;&|(\"'])(?:\./)?" + name, command))
 
 
 def ensure_hook(settings, event, script, extra, memory_system="", beside=False):
@@ -123,10 +138,10 @@ def ensure_hook(settings, event, script, extra, memory_system="", beside=False):
     entries = settings.setdefault("hooks", {}).setdefault(event, [])
     known = False
     for hook, command in _commands(entries):
-        if "hooks/" + script in command:
+        if starts_script(command, script):
             known = True   # as part of a longer command of the user it runs already
             if ours_alone(command, memory_system):
-                hook.update(wanted)
+                hook.update(wanted, command=prefix + own_settings(command, memory_system) + "~/.claude/hooks/" + script)
     if not known:
         first = entries[0] if entries and isinstance(entries[0], dict) else {}
         if beside and isinstance(first.get("hooks"), list):
@@ -138,6 +153,7 @@ def ensure_hook(settings, event, script, extra, memory_system="", beside=False):
 def register(memory_system=""):
     from lifecycle_signals import ensure_lifecycle_hook
     path, settings = read_settings()
+    keep(memory_system)   # updaters of earlier versions call only this function
     # Claude Code counts these timeouts in seconds
     ensure_hook(settings, "SessionStart", "smart-memory-inject.sh", {"timeout": 60}, memory_system)
     ensure_hook(settings, "Stop", "session-signals.sh", {"timeout": 300, "async": True}, memory_system, beside=True)
@@ -168,19 +184,47 @@ def write_settings(path, settings):
     os.replace(temporary, path)
 
 
-def foreign(path):
-    """A script of the user that has the name of one of ours. Every version of ours says what it belongs to."""
+def unproven(path, memory_system=""):
+    """True for a file that is there and is no version Eidetic has shipped: the user's, or changed by the user."""
+    from our_files import shipped
+    try:
+        with open(path, "rb") as f:
+            content = f.read()
+    except FileNotFoundError:
+        return os.path.lexists(path)   # a link to nowhere is not ours either
+    root = shlex.quote(os.path.abspath(os.path.expanduser(memory_system))) if memory_system else ""
+    # install.sh writes another folder of the memory system into the skills
+    return not (shipped(content) or root and shipped(content.replace(root.encode(), b"~/.claude/memory-system")))
+
+
+def check():
+    """Before anything is installed: the scripts ours would replace though they are not provably ours."""
+    read_settings()
+    return [name for name in SCRIPTS if unproven(os.path.expanduser("~/.claude/hooks/" + name))]
+
+
+def generated_context(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            return not re.search(r"eidetic|memory-system|AI Memory System", f.read(), re.I)
+            return f.readline().startswith("# Memory Context (auto-generated)")
     except FileNotFoundError:
         return False
 
 
-def check():
-    """Before anything is installed: the scripts of the user that ours would replace."""
-    read_settings()
-    return [name for name in SCRIPTS if foreign(os.path.expanduser("~/.claude/hooks/" + name))]
+def keep(memory_system=""):
+    """A copy of what install and update write over though it is not provably ours. The first copy stays."""
+    base = os.path.expanduser("~/.claude/")
+    context = base + "rules/memory-context.md"
+    mine = [path for path in (base + "skills/memory-recall/SKILL.md", base + "skills/eidetic-base/SKILL.md")
+            if unproven(path, memory_system)]
+    if os.path.isfile(context) and not generated_context(context):
+        mine.append(context)
+    for path in mine:
+        copy = path + ".before-eidetic"
+        if os.path.isfile(path) and not os.path.lexists(copy):
+            shutil.copy2(path, copy)
+            print("   {} is not from Eidetic or was changed; a copy stays beside it: {}".format(
+                path, os.path.basename(copy)))
 
 
 def ensure_maintenance_hook(settings, memory_system=""):
@@ -203,7 +247,7 @@ def ensure_maintenance_hook(settings, memory_system=""):
             owned, overrides = _owned_command(old, memory_system)
             if not owned:
                 kept.append(hook)
-                registered = registered or "hooks/semantic-maintenance.sh" in old
+                registered = registered or starts_script(old, "semantic-maintenance.sh")
             elif not ours_alone(old, memory_system):
                 kept.append(hook)   # it runs as part of a command of the user
                 registered = True
@@ -223,8 +267,9 @@ def ensure_maintenance_hook(settings, memory_system=""):
         print(notice)
 
 
-def remove_hooks(settings, memory_system=""):
-    """Take out the hook entries install and update made, and nothing else. Returns their number."""
+def remove_hooks(settings, memory_system="", kept_scripts=()):
+    """Take out the hook entries install and update made, and nothing else. Returns their number.
+    An entry that starts one of `kept_scripts` stays with its script."""
     removed = 0
     events = settings.get("hooks")
     if not isinstance(events, dict):
@@ -237,7 +282,8 @@ def remove_hooks(settings, memory_system=""):
             hooks = entry.get("hooks") if isinstance(entry, dict) else None
             if isinstance(hooks, list):
                 kept = [h for h in hooks if not (isinstance(h, dict) and
-                        ours_alone(str(h.get("command", "")), memory_system))]
+                        ours_alone(str(h.get("command", "")), memory_system) and
+                        not any(starts_script(h["command"], name) for name in kept_scripts))]
                 if len(kept) != len(hooks):
                     removed += len(hooks) - len(kept)
                     if not kept:
@@ -255,39 +301,45 @@ def remove_hooks(settings, memory_system=""):
 
 def rollback(memory_system=""):
     path, settings = read_settings()
+    scripts = {name: os.path.expanduser("~/.claude/hooks/" + name) for name in SCRIPTS}
+    not_ours = [name for name in SCRIPTS if unproven(scripts[name])]
     # The entries first: one without its script would fail in every session.
-    if remove_hooks(settings, memory_system):
+    if remove_hooks(settings, memory_system, not_ours):
         shutil.copy2(path, path + ".before-rollback")
         write_settings(path, settings)
         print("  Took the entries of Eidetic out of settings.json; the file as it was: {}.before-rollback".format(path))
     left = json.dumps(settings, ensure_ascii=False)
-    for name in SCRIPTS:
-        script = os.path.expanduser("~/.claude/hooks/" + name)
-        if not os.path.lexists(script):
-            continue
-        if foreign(script):
-            print("  Kept ~/.claude/hooks/{}: it is not ours".format(name))
-        elif name in left:
+    for name, script in scripts.items():
+        earlier = script + ".bak"
+        if name in not_ours:
+            print("  Kept ~/.claude/hooks/{}: it is no version Eidetic has shipped, so it is yours or was changed. "
+                  "An entry in settings.json that starts it stays too. If you do not need it, delete both.".format(name))
+        elif name in left and os.path.lexists(script):
             print("  Kept ~/.claude/hooks/{}: a command of your own in settings.json names it".format(name))
-        elif os.path.isfile(script + ".bak") and foreign(script + ".bak"):
-            os.replace(script + ".bak", script)
-            print("  Your own ~/.claude/hooks/{} is back; an earlier version of Eidetic had replaced it. "
-                  "If it had an entry in settings.json, add that again".format(name))
-        else:
+        elif os.path.lexists(script):
             os.unlink(script)
+        if os.path.isfile(earlier) and unproven(earlier):
+            print("  Kept ~/.claude/hooks/{0}.bak: an earlier version of Eidetic may have replaced a script of yours, and "
+                  "this is its copy. To have it back, rename it to {0} and add its entry in settings.json.".format(name))
+    context = os.path.expanduser("~/.claude/rules/memory-context.md")
+    if generated_context(context):
+        os.unlink(context)
+    elif os.path.lexists(context):
+        print("  Kept ~/.claude/rules/memory-context.md: Eidetic did not generate it")
 
 
 def main(argv):
-    if argv[:1] not in (["check"], ["register"], ["rollback"]):
+    if argv[:1] not in (["check"], ["keep"], ["register"], ["rollback"]):
         sys.exit(__doc__)
     try:
         if argv[0] == "check":
             taken = check()
             if taken:
-                sys.exit("ERROR: these scripts in ~/.claude/hooks/ are your own and have the name of one of Eidetic's: "
-                         + ", ".join(taken) + ". Rename them, also in settings.json, and run this again. Nothing was changed.")
+                sys.exit("ERROR: these scripts in ~/.claude/hooks/ have the name of one of Eidetic's, but are no version "
+                         "Eidetic has shipped: " + ", ".join(taken) + ". They are your own, or were changed. Rename them "
+                         "(your own ones also in settings.json) and run this again. Nothing was changed.")
         else:
-            {"register": register, "rollback": rollback}[argv[0]]((argv + [""])[1])
+            {"keep": keep, "register": register, "rollback": rollback}[argv[0]]((argv + [""])[1])
     except (OSError, ValueError) as exc:
         sys.exit("ERROR: ~/.claude/settings.json or ~/.claude/hooks/ cannot be read or written: {}".format(exc))
 

@@ -58,6 +58,7 @@ command -v sqlite3 >/dev/null || { echo "ERROR: sqlite3 required"; exit 1; }
 [ -d "$HOME/.claude" ] || { echo "ERROR: ~/.claude/ not found. Install Claude Code first."; exit 1; }
 
 python3 "$SCRIPT_DIR/bin/maintenance_hooks.py" check || exit 1
+python3 "$SCRIPT_DIR/bin/maintenance_hooks.py" keep "$MEMORY_SYSTEM" || exit 1
 
 # Backup current state
 echo "1. Creating backup..."
@@ -289,7 +290,7 @@ if [ "${EIDETIC_SETUP_CRON:-0}" = "1" ]; then
     VAULT_DIR="${VAULT_DIR:-$HOME/Documents/eidetic-vault}"
     CRON_EXPORT_CMD=$(printf 'bash %q %q --delta --no-polish --no-synthesize --no-open' "$MEMORY_SYSTEM/bin/export-vault.sh" "$VAULT_DIR")
     (
-        crontab -l 2>/dev/null | grep -Ev "memory-system/bin/export-vault\\.sh|eidetic-vault-cron\\.log" || true
+        crontab -l 2>/dev/null | grep -Ev '^0 3 \* \* \* bash .*/bin/export-vault\.sh .*>> /tmp/eidetic-vault-cron\.log 2>&1$' || true
         echo "0 3 * * * $CRON_EXPORT_CMD >> /tmp/eidetic-vault-cron.log 2>&1"
     ) | crontab -
     echo "   Cron job added: daily at 3am -> $VAULT_DIR"

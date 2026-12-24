@@ -88,6 +88,7 @@ if [ -n "$LOCAL_SHA" ] && [ "$LOCAL_SHA" != "unknown" ]; then
 fi
 
 python3 "$TMP_DIR/eidetic/bin/maintenance_hooks.py" check || exit 1
+python3 "$TMP_DIR/eidetic/bin/maintenance_hooks.py" keep "$MEMORY_SYSTEM" || exit 1
 
 echo ""
 echo "Updating bin/ and mcp_server.py (preserving db/, rules, hooks registration)..."

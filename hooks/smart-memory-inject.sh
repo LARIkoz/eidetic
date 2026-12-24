@@ -61,7 +61,7 @@ if [ ! -f "$DB" ] || [ ! -f "$SEARCH" ]; then
     fallback_memory="$(python3 "$MEMORY_SYSTEM/bin/project_names.py" memory-md "$(pwd)" 2>/dev/null || true)"
     if [ -n "$fallback_memory" ]; then
         mkdir -p "$(dirname "$RULES_FILE")"
-        if fallback_tmp="$(mktemp "$RULES_FILE.XXXXXX")" && head -200 "$fallback_memory" > "$fallback_tmp"; then
+        if fallback_tmp="$(mktemp "$RULES_FILE.XXXXXX")" && { echo "# Memory Context (auto-generated)"; head -200 "$fallback_memory"; } > "$fallback_tmp"; then
             # A link never replaces a full context another session just published.
             ln "$fallback_tmp" "$RULES_FILE" 2>/dev/null || true
             rm -f "$fallback_tmp"

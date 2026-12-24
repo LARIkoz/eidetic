@@ -34,11 +34,14 @@ All notable changes to Eidetic are documented here.
   own has neutral setting names (`EIDETIC_LOCAL_URL`, `EIDETIC_LOCAL_TOKEN`, the choice `local`); the earlier ones go on
   working. It now needs `EIDETIC_SHARED_ROOT`, which had a private folder as its default.
 - *Fix: the installer never touches what is yours.* A script of yours that has the name of one of Eidetic's hooks stops
-  `install.sh` and `update.sh` before anything is changed; it used to be replaced. A longer hook command of yours that
-  also starts one of Eidetic's scripts stays as it is. The copy of `settings.json` from before the first install is
+  `install.sh` and `update.sh` before anything is changed; it used to be replaced. What counts is the content: only a
+  file that is exactly a version Eidetic has shipped (`bin/our_files.py`) is replaced, so one of ours that you changed
+  stops them too. A skill or a `memory-context.md` that is not from Eidetic is copied to `<name>.before-eidetic` first. A longer hook command of yours that
+  also starts one of Eidetic's scripts stays as it is, and so do `EIDETIC_` settings in front of a command. The copy of `settings.json` from before the first install is
   no longer overwritten by the second one.
 - *Fix: `rollback.sh` leaves cleanly.* It takes only the entries of Eidetic out of `settings.json` and keeps every other
-  change, whether or not a copy from before the install exists. Until now it put the copy back, which after a second
+  change, whether or not a copy from before the install exists. It deletes a script only if its content is a version
+  Eidetic has shipped; every other one stays with its entry, and the output names it. Until now it put the copy back, which after a second
   install held the hooks of Eidetic itself while their scripts were gone. A settings file it cannot read stops it
   before anything is changed.
 - *Fix: search by words always answers.* Right after heavy work (a first index with vectors, for example) a search could

@@ -12,7 +12,6 @@ if ! python3 "$BIN/maintenance_hooks.py" rollback "$ROOT"; then
     exit 1
 fi
 bash "$BIN/maintenance.sh" remove-agent 2>/dev/null || true
-rm -f "$HOME/.claude/rules/memory-context.md"
 
 if crontab -l 2>/dev/null | grep -q "memory-system/bin/export-vault.sh"; then
     echo "  Your crontab still has the daily vault export; take the line out with: crontab -e"

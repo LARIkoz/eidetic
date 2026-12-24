@@ -248,8 +248,9 @@ rmdir ~/.claude/skills/memory-recall ~/.claude/skills/eidetic-base
 ```
 
 `rollback.sh` stops the background process and takes Eidetic's own entries, hook scripts and summary out. A longer command of
-yours that also starts one of these scripts stays, and so does that script; the program names it. All other settings stay as
-they are. Use the version from 5.15.0 on: before that, `rollback.sh` put back an old copy of `settings.json`. To get the
+yours that also starts one of these scripts stays, and so does that script. A script or summary that is not exactly a version
+Eidetic has shipped, because it is yours or you changed it, stays too, with its entry. The program names all of these. All
+other settings stay as they are. Use the version from 5.15.0 on: before that, `rollback.sh` put back an old copy of `settings.json`. To get the
 newer one, run `update.sh` first.
 
 Your notes in `~/.claude/projects/` stay. So do two copies of your settings, which you can delete once Claude Code starts
@@ -258,7 +259,8 @@ as usual: `~/.claude/settings.json.before-rollback` and `~/.claude/settings.json
 semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
 
 Versions before 5.15.0 copied every script in `~/.claude/hooks/` to a file ending in `.bak` before each installation. Delete
-these copies when you do not need them. If you installed with `EIDETIC_SETUP_CRON=1`, also remove the line with
+these copies when you do not need them. If an installation wrote over a skill or a summary that was not from Eidetic, the
+earlier file is beside it, ending in `.before-eidetic`. If you installed with `EIDETIC_SETUP_CRON=1`, also remove the line with
 `export-vault.sh` with `crontab -e`.
 
 ## Experimental layers

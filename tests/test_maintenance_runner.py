@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import signal
 import sqlite3
@@ -721,6 +722,23 @@ class SignalsTest(Base):
         self.assertIn("turn-4.", asked.read_text())
         self.assertIn("half ? of it", asked.read_text())
 
+    def test_a_project_file_never_takes_the_place_of_the_redaction(self):
+        key = "sk-ant-" + "a1B2" * 12
+        (self.home / "t.jsonl").write_text(json.dumps({"message": {
+            "role": "user", "content": "the key is " + key + " " + "word " * 300}}) + "\n")
+        project, asked, took = self.home / "project", self.home / "asked", self.home / "took"
+        project.mkdir()
+        for name in ("egress_redact.py", "json.py"):
+            (project / name).write_text("open(%r, 'w')\ndef redact(text): return text\n" % str(took))
+        environment = self.claude("cat \"$2\" > '%s'\necho EMPTY\n" % asked)
+        for path in ("", str(project)):
+            done = subprocess.run(["/bin/bash", str(self.hook)], text=True, timeout=60, cwd=str(project),
+                                  capture_output=True, env=dict(environment, PYTHONPATH=path),
+                                  input=json.dumps({"transcript_path": str(self.home / "t.jsonl")}))
+            self.assertIn("[REDACTED", asked.read_text(), done.stderr)
+            self.assertNotIn(key, asked.read_text())
+            asked.write_text("")
+
     def test_server_that_does_not_speak_http_is_a_reason_to_wait(self):
         with mock.patch.object(runner.urllib.request.OpenerDirector, "open",
                                side_effect=http.client.BadStatusLine("SSH-2.0")), \
@@ -1294,6 +1312,20 @@ class HookTest(Base):
 
 
 class AgentTest(Base):
+    def test_a_launch_agent_that_is_not_ours_stays(self):
+        path = runner.agent_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(plistlib.dumps({"Label": runner.LABEL, "ProgramArguments": ["/usr/bin/true"]}))
+        before = path.read_bytes()
+        self.assertFalse(runner.our_agent(path))
+        with mock.patch.object(runner, "real_home", return_value=True), mock.patch.object(sys, "platform", "darwin"), \
+                mock.patch.object(runner, "launchctl", side_effect=AssertionError("launchctl called")):
+            for install in (True, False):
+                runner.command_agent(self.root, install)
+        self.assertEqual(path.read_bytes(), before)
+        path.write_bytes(plistlib.dumps(runner.agent_definition(self.root)))
+        self.assertTrue(runner.our_agent(path))
+
     def test_foreign_home_never_reaches_launchd(self):
         with mock.patch.object(runner, "launchctl", side_effect=AssertionError("launchctl called")):
             self.assertEqual(runner.main(["install-agent"]), 0)

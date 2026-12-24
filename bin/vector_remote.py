@@ -26,6 +26,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 BIN = os.path.dirname(os.path.abspath(__file__))
 if BIN not in sys.path:
@@ -107,11 +108,16 @@ def wrong(vectors, known, dim):
     return ""
 
 
+def doubted(root):
+    """True from a failed comparison with known vectors until one that passes; other failures between do not end it."""
+    from maintenance_runner import load_state
+    return bool(load_state(Path(root)).get("remote", {}).get("doubted"))
+
+
 def question(command, text, embed, root):
     """(vector, "") for the question of a search, or (None, why there is none)."""
-    from maintenance_runner import load_state
     begin = time.monotonic()
-    if DIFFERENT in str(load_state(root).get("remote", {}).get("error", "")):
+    if doubted(root):
         code, reason, vectors = 1, DIFFERENT, []   # so its vector of a question fits no better
     else:
         code, reason, vectors = ask(command, embed.geometry(), [text], QUESTION_SECONDS, kind="query", patience=0)
@@ -145,17 +151,19 @@ def main(argv):
     with contextlib.closing(lock), contextlib.closing(embed._wal(argv[1])) as index_conn, \
             contextlib.closing(embed.init_vector_db(argv[2])) as vec_conn:
         missing, counts = embed.keep_known_vectors(index_conn, vec_conn)
-        if not missing:
-            print("Vectors up to date ({} chunks)".format(counts["kept"] + counts["moved"]))
+        have = counts["kept"] + counts["moved"]
+        # A success clears the doubt, so it takes a comparison even with nothing to fetch.
+        if not missing and not (have and doubted(os.path.dirname(os.path.dirname(os.path.abspath(argv[1]))))):
+            print("Vectors up to date ({} chunks)".format(have))
             return 0
         known = known_texts(index_conn, vec_conn, embed)
-        if len(known) < min(KNOWN, counts["kept"] + counts["moved"]):
+        if len(known) < min(KNOWN, have):
             print("too few known texts to compare with")
             return 1
         order = sorted(missing, key=lambda digest: len(missing[digest][0][5]))[:MOST]
         code, reason, vectors = ask(command, embed.geometry(), [text for text, _ in known]
                                     + [missing[digest][0][5] for digest in order], seconds)
-        if not code and len(vectors) <= len(known):
+        if not code and len(vectors) < len(known) + bool(missing):
             code, reason = UNAVAILABLE, "no time for a new text"
         reason = reason or wrong(vectors, known, embed.VECTOR_DIM)
         if reason:

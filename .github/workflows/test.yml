@@ -891,7 +891,8 @@ jobs:
           export HOME="$tmp/home"
           export EIDETIC_MEMORY_SYSTEM="$tmp/not-ready-memory-system"
           workdir="$tmp/work/current-project"
-          mkdir -p "$workdir" "$HOME/.claude/projects/000-unrelated/memory"
+          mkdir -p "$workdir" "$HOME/.claude/projects/000-unrelated/memory" "$EIDETIC_MEMORY_SYSTEM/bin"
+          cp bin/project_names.py "$EIDETIC_MEMORY_SYSTEM/bin/"
           printf '%s\n' "UNRELATED MEMORY" > "$HOME/.claude/projects/000-unrelated/memory/MEMORY.md"
           slug=$(python3 - "$workdir" << 'PY'
           import sys

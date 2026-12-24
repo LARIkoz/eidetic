@@ -218,7 +218,7 @@ The installer expects the folder `~/.claude`. Windows is not supported.
 
 - `~/.claude/memory-system/`: the program, its index and its logs
 - `~/.claude/settings.json`: entries for four hooks; a copy from before the last run of the installer lies beside it
-- `~/.claude/hooks/`: four scripts. If you have a script of the same name, the installer stops and changes nothing
+- `~/.claude/hooks/`: four scripts. If you have a script of the same name, or changed one of ours, the installer stops and changes nothing
 - `~/.claude/rules/memory-context.md`: the generated context that Claude Code loads
 - `~/.claude/skills/`: the skills `memory-recall` and `eidetic-base`
 - on macOS a LaunchAgent, `com.eidetic.maintenance`, which looks for work every 5 minutes
