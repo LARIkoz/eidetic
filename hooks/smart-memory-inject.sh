@@ -15,12 +15,13 @@ MEMORY_SYSTEM="${EIDETIC_MEMORY_SYSTEM:-$HOME/.claude/memory-system}"
 if [ -f "$MEMORY_SYSTEM/local.env" ]; then
     while IFS='=' read -r _eidetic_k _eidetic_v; do
         case "$_eidetic_k" in
+            EIDETIC_SIGNALS) ;;   # the runner reads it itself: `capture off` must reach a round started here
             EIDETIC_[A-Z0-9_]*)
                 _eidetic_v="${_eidetic_v%\"}"; _eidetic_v="${_eidetic_v#\"}"
                 if [ -z "${!_eidetic_k:-}" ]; then export "$_eidetic_k=$_eidetic_v"; fi
                 ;;
         esac
-    done < <(grep -E '^EIDETIC_[A-Z0-9_]+=' "$MEMORY_SYSTEM/local.env" 2>/dev/null || true)
+    done < <(grep -aE '^EIDETIC_[A-Z0-9_]+=' "$MEMORY_SYSTEM/local.env" 2>/dev/null || true)
 fi
 
 # Claude Code's session_id from the hook payload lets value-telemetry join this

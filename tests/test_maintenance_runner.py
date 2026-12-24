@@ -1025,6 +1025,19 @@ class HookTest(Base):
         self.assertEqual(self.rules.read_text(), "project memory")
         self.assertEqual(len(list(self.rules.parent.iterdir())), 1)
 
+    def test_session_start_does_not_fix_the_capture_switch(self):
+        """`capture off` must also reach a runner that a session start has started."""
+        local = self.root / "local.env"
+        local.write_text("X=1\nEIDETIC_SIGNALS=on\nEIDETIC_OTHER=1\n")
+        (self.home / ".claude/hooks/semantic-maintenance.sh").write_text(
+            'echo "${EIDETIC_SIGNALS-unset} ${EIDETIC_OTHER:+set}" > "$EIDETIC_MEMORY_SYSTEM/seen"\n')
+        self.hook("smart-memory-inject.sh")
+        self.assertEqual((self.root / "seen").read_text(), "unset set\n")
+        local.write_bytes(b"# caf\xe9\nEIDETIC_SIGNALS=on\n")   # a line that is no UTF-8 stops nothing
+        with mock.patch.dict(os.environ):
+            runner.load_settings(self.root)
+            self.assertTrue(runner.capture_on(self.root))
+
     def test_session_id_needs_no_jq(self):
         self.run_maintenance()
         seen = self.root / "seen"

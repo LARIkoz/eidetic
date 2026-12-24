@@ -18,7 +18,7 @@ CAPTURE_NOTICE = """
 def capture_choice(text):
     """True, False, or None when nothing valid is chosen. hooks/session-signals.sh
     reads EIDETIC_SIGNALS the same way."""
-    word = re.sub(r"[\s\"']", "", str(text or "")).lower()
+    word = re.sub(r"[\s\"']", "", str(text)).lower()
     return {"1": True, "on": True, "true": True, "yes": True,
             "0": False, "off": False, "false": False, "no": False}.get(word)
 
@@ -39,7 +39,7 @@ def capture_notice(settings, memory_system=""):
     environment = settings.get("env")
     settings_value = environment.get("EIDETIC_SIGNALS") if isinstance(environment, dict) else None
     counts = next((text for text in (os.environ.get("EIDETIC_SIGNALS"), settings_value, local_capture(root))
-                   if str(text or "").strip()), None)
+                   if text is not None and str(text).strip()), None)
     if os.path.exists(os.path.join(root, ".signals-off")) or capture_choice(counts) is not None:
         return ""
     return CAPTURE_NOTICE.format(shlex.quote(os.path.join(root, "bin", "maintenance.sh")))

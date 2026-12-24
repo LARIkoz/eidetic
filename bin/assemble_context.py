@@ -630,7 +630,7 @@ def load_local_env(memory_system):
     executed, a variable already set in the environment wins."""
     path = os.path.join(memory_system, "local.env")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
             lines = f.read().splitlines()
     except OSError:
         return
