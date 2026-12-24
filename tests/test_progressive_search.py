@@ -8,10 +8,12 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SEARCH_IMPL = ROOT / "bin" / "search_impl.py"
+sys.path.insert(0, str(ROOT / "bin"))
 
 
 SCHEMA = """
@@ -225,11 +227,10 @@ class VectorConfidenceTests(unittest.TestCase):
         self.assertEqual(level, "low")
         self.assertIn("weak", reason)
 
-    def test_vector_only_high_cosine_is_high(self):
-        # e5 calibration: a strong vector-only cosine (>= HIGH) is high regardless
-        # of lexical overlap. (Old test asserted 0.56 == high under the retired
-        # MiniLM relaxed threshold of 0.55; e5 real matches live at 0.80+.)
-        level, reason = self.module._classify_confidence({
+    def test_a_close_vector_alone_is_no_answer(self):
+        # Measured 2026-12-24: notes about the same subject reach 0.86 as well, so
+        # even a very close hit needs the second check.
+        hit = {
             "match": "vector",
             "match_quality": 0.87,
             "vector_score": 0.87,
@@ -237,10 +238,51 @@ class VectorConfidenceTests(unittest.TestCase):
             "source": "user-explicit",
             "freshness": 1.0,
             "status": "current",
-        })
+        }
+        self.assertEqual(self.module._classify_confidence(hit), ("low", "semantic match, not checked"))
+        self.assertEqual(self.module._classify_confidence(dict(hit, ce_score=-1.5))[0], "low")
+        self.assertEqual(self.module._classify_confidence(dict(hit, ce_score=-1.4))[0], "high")
+        self.assertEqual(self.module._classify_confidence(dict(hit, ce_score=0, vector_score=0.81))[0], "medium")
 
-        self.assertEqual(level, "high")
-        self.assertIn("semantic", reason)
+    def test_closeness_does_not_count_as_quality_of_the_words(self):
+        merged = self.module._rrf_merge(
+            [{"path": "a", "section": "", "score": 1, "match": "or", "match_quality": 0.4}],
+            [{"path": "a", "section": "", "score": 1, "match": "vector", "match_quality": 0.83, "vector_score": 0.83}], 5)
+        self.assertEqual(merged[0]["match"], "hybrid")
+        self.assertEqual(self.module._classify_confidence(merged[0])[0], "low")
+        self.assertEqual(self.module._classify_confidence(dict(merged[0], word_quality=0.7))[0], "medium")
+
+    def test_the_second_check_is_asked_only_where_words_carry_nothing(self):
+        def ask(results, scores, query="q"):
+            with mock.patch.object(self.module, "_check_command", return_value="there"), \
+                    mock.patch("vector_remote.check", return_value=scores) as check:
+                self.module._no_check.clear()
+                self.module._annotate_confidence(results, query)
+                return check.call_count
+        def close(name):
+            return {"path": name, "name": name, "match": "vector", "match_quality": 0.83, "vector_score": 0.83,
+                    "freshness": 1.0, "source": "user-explicit"}
+        words = {"path": "w", "match": "and", "match_quality": 1.0, "freshness": 1.0, "source": "user-explicit"}
+        self.assertEqual(ask([close("a"), dict(words)], ([], "")), 0)
+        self.assertEqual(ask([dict(words, match_quality=0.1)], ([], "")), 0)     # nothing close in meaning
+        results = [close(str(i)) for i in range(7)]
+        self.assertEqual(ask(results, ([-3, 0.5, -3, -3, -3], "")), 1)
+        self.assertEqual([r["confidence"] for r in results], ["low", "medium"] + ["low"] * 5)
+        found, text, shown = self.module._verdict("q", results)
+        self.assertEqual((found, len(shown)), ("meaning", 7))
+        self.assertIn("a second check confirms it", text)
+        results = [close(str(i)) for i in range(7)]
+        ask(results, ([-3] * 5, ""))
+        found, text, shown = self.module._verdict("q", results)
+        self.assertEqual((found, len(shown)), ("nothing certain", 3))
+        self.assertIn("probably about something else", text)
+        results = [close(str(i)) for i in range(7)]
+        ask(results, ([], "busy, reserved for other work"))
+        found, text, shown = self.module._verdict("q", results)
+        self.assertEqual((found, len(shown)), ("meaning, not checked", 5))
+        self.assertIn("could not be checked", text)
+        self.assertIn("reserved for other work", text)
+        self.assertNotIn("No confident", text)
 
     def test_vector_medium_band_requires_lexical_corroboration(self):
         # Two-signal gate: a cosine in [MEDIUM, HIGH) is ambiguous on e5 (a true

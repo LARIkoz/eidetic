@@ -122,8 +122,11 @@ def embed_canary(index_db, vectors_db, search_fn=None, require_fastembed=True):
     if search_fn is None:
         if not os.path.exists(vectors_db):
             return {"status": "skip", "detail": "no vectors.db yet — vector canary skipped (FTS still works)"}
+        from model_gate import no_model, WHY
         if _elsewhere():
             search_fn = _remote_search
+        elif no_model():
+            return {"status": "skip", "detail": WHY}
         elif require_fastembed and not _fastembed_available():
             return {"status": "skip", "detail": "fastembed not importable — FTS-only mode (vector canary skipped)"}
         else:

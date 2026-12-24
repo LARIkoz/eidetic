@@ -190,6 +190,8 @@ def _compute_kind():
 def get_model():
     global _model, _model_kind
     if _model is None:
+        from model_gate import allow_model
+        allow_model()
         apply_background_policy()
         # Cold imports/model-file I/O are CPU work, not a GPU occupancy window.
         with compute_slot("cpu"):
@@ -696,6 +698,10 @@ def main(argv=None):
             print(f"  {sim:.3f}  {name or path}")
         return 0
 
+    from model_gate import no_model, WHY
+    if no_model() and argv[3:4] != ["--reuse"]:
+        print("Vectors are not computed: " + WHY)
+        return 0
     lock_fd = _acquire_embed_lock(vector_db)
     if lock_fd is None:
         print(

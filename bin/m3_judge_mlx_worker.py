@@ -898,6 +898,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     if actual_hash != args.artifact_sha256:
         raise SystemExit("model artifact hash mismatch")
 
+    from model_gate import no_model, WHY
+    if no_model():
+        raise SystemExit(WHY)
     installed = importlib.metadata.version("mlx-lm")
     if installed != args.runtime_version:
         raise SystemExit("mlx-lm runtime version mismatch")

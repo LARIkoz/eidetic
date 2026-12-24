@@ -179,6 +179,8 @@ def _opusmt_load():
     if _opusmt is not None:
         return _opusmt
     try:
+        from model_gate import allow_model
+        allow_model()
         import ctranslate2
         import sentencepiece as spm
         from huggingface_hub import snapshot_download

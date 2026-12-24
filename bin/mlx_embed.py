@@ -87,6 +87,8 @@ def _load():
     global _STATE
     if _STATE is not None:
         return _STATE
+    from model_gate import allow_model
+    allow_model()
     _require_mlx()
     import glob
     import mlx.core as mx

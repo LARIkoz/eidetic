@@ -31,6 +31,8 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_VECTOR_COMMAND        gets the vectors from another machine of yours
                                 (vector_remote.py); the model runs here only
                                 after a day without an answer
+  EIDETIC_NO_MODEL              1 = no model is loaded on this computer, whatever
+                                else is set (model_gate.py)
   EIDETIC_SIGNALS               "on" = read conversations for signals and M3;
                                 off by default; `maintenance.sh capture on|off`
   EIDETIC_SIGNAL_DELAY          seconds a conversation waits; answers in
@@ -61,6 +63,7 @@ import urllib.error
 import urllib.request
 
 from maintenance_hooks import capture_choice, free_name, local_capture
+from model_gate import no_model
 
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
@@ -482,13 +485,16 @@ def run_all(root):
     if remote_command() and ready("remote"):
         waiting = texts_waiting(root)
         rest = number("EIDETIC_VECTOR_INTERVAL", 10800) if waiting <= REMOTE_MOST else REMOTE_WAIT
-        if waiting and older_than(state.get("remote", {}), "last_ok", rest, time.time()):
+        # In doubt about the other machine every question gets words only, so the
+        # comparison is repeated by time and does not wait for a new text.
+        doubted = state.get("remote", {}).get("doubted")
+        if (waiting or doubted) and older_than(state.get("remote", {}), "last_ok", rest, time.time()):
             if attempt(root, state, "remote", lambda: run_remote(root), refused_wait=REMOTE_WAIT):
                 forget_vector_error(root)
 
     # Counted from the last try, not the last success: a run that fails or is
     # killed has loaded the model too.
-    if (ready("model") and older_than(state.get("model", {}), "last_try",
+    if (ready("model") and not no_model() and older_than(state.get("model", {}), "last_try",
                                       number("EIDETIC_VECTOR_INTERVAL", 10800), time.time())
             and not quiet_now(time.time()) and model_wanted(root, state)
             and calm(root, state, "model", busy_reason(model=True))):
@@ -764,6 +770,11 @@ def vector_gap(root):
     return len(ids[0]), len(ids[0] - ids[1])
 
 
+def never_vectors():
+    """Nobody computes vectors for this computer, and that is what its owner set."""
+    return no_model() and not remote_command()
+
+
 def texts_waiting(root):
     """Like vector_gap(), but where another machine computes them, a store that is
     not there yet or cannot be read lacks every text: the next run makes one or says
@@ -813,7 +824,7 @@ def status(root, now=None):
     gap = vector_gap(root)
     if gap:
         parts.append("{} of {} chunks without vector".format(gap[1], gap[0]))
-        warn = warn or gap[1] > gap[0] * 0.1
+        warn = warn or gap[1] > gap[0] * 0.1 and not never_vectors()
         when, where = max((stored(state.get("model", {}), "last_ok"), "on this machine"),
                           (stored(state.get("remote", {}), "last_ok"), "on the other machine"))
         if when:
@@ -824,6 +835,12 @@ def status(root, now=None):
         parts.append("questions in 24 h: {} asked, {} answered by the other machine, {} refused{}".format(
             asked, asked - lost, lost, " ({})".format(", ".join(
                 "{} x {}".format(count, why) for why, count in sorted(refused.items()))) if refused else ""))
+    asked, refused = questions(root, now, "question-checks.log")
+    if asked:
+        parts.append("second checks: {} asked, {} refused{}".format(asked, sum(refused.values()), " ({})".format(
+            ", ".join("{} x {}".format(count, why) for why, count in sorted(refused.items()))) if refused else ""))
+    if no_model():
+        parts.append("no model on this computer (EIDETIC_NO_MODEL)")
     vault = state.get("vault", {})
     if stored(vault, "last_ok"):
         parts.append("vault {} old".format(age_text(now - stored(vault, "last_ok"))))
@@ -871,11 +888,12 @@ def last_capture(root, since=0):
     return 0, empty
 
 
-def questions(root, now):
-    """(asked, {why there was no vector: how often}) of the last 24 hours."""
+def questions(root, now, log="question-vectors.log"):
+    """(asked, {why there was no vector: how often}) of the last 24 hours; the same
+    for the second check with its log."""
     asked, refused = 0, {}
     try:
-        with open(root / "events" / "question-vectors.log", "rb") as f:
+        with open(root / "events" / log, "rb") as f:
             f.seek(max(0, f.seek(0, os.SEEK_END) - 262144))
             lines = f.read().decode("utf-8", "replace").splitlines()
     except OSError:
@@ -903,7 +921,11 @@ def concerns(root, now=None):
             index.get("error", ""), "the last good refresh was {} ago".format(age_text(now - good)) if good
             else "there has been no good one")))
     since = stored(state.get("texts", {}), "waiting_since")
-    if since and now - since > TOO_LONG and texts_waiting(root):
+    if no_model():
+        found.append(("note", "No model is loaded on this computer (EIDETIC_NO_MODEL is set): {}.".format(
+            "another machine computes the vectors" if remote_command() else
+            "search by words only, no new vectors, no semantic checks")))
+    if since and now - since > TOO_LONG and texts_waiting(root) and not never_vectors():
         gap = vector_gap(root)
         found.append(("warn", "{} without a vector, and there have been some for {}. Search by words finds them, "
                       "search by meaning does not.".format(

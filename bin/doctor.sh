@@ -83,7 +83,12 @@ if command -v python3 >/dev/null; then ok "python3 ($(python3 -V 2>&1 | cut -d' 
 if command -v sqlite3 >/dev/null; then ok "sqlite3"; else bad "sqlite3 missing" "install sqlite3"; fi
 # fastembed = the vector / cross-lingual search engine. Optional: without it
 # Eidetic still runs FTS-only (keyword) search, but loses semantic + RU→EN recall.
-if python3 -c "import fastembed" 2>/dev/null; then
+NO_MODEL=$(python3 -c "import sys; sys.path.insert(0,'$SCRIPT_DIR')
+import maintenance_runner as m; m.load_settings(m.memory_root())
+print('none' if m.never_vectors() else 'elsewhere' if m.remote_command() else '')" 2>/dev/null)
+if [ "$NO_MODEL" = none ]; then
+    note "no model is loaded on this computer (EIDETIC_NO_MODEL is set): search by words only"
+elif python3 -c "import fastembed" 2>/dev/null; then
     ok "fastembed ($(python3 -c 'import fastembed; print(fastembed.__version__)' 2>/dev/null)) — vector search available"
 else
     # The pin has no wheel for old pythons — prescribing it there is an impossible fix.
@@ -182,7 +187,9 @@ fi
 
 # ------------------------------------------------------------ VECTORS / MODEL
 hdr "Vectors & embedding model"
-if [ -f "$VDB" ]; then
+if [ "$NO_MODEL" = none ]; then
+    note "not used here (EIDETIC_NO_MODEL is set)"
+elif [ -f "$VDB" ]; then
     VCOUNT=$(sqlite3 "$VDB" "SELECT COUNT(*) FROM vectors" 2>/dev/null || echo "?")
     VMODEL=$(sqlite3 "$VDB" "SELECT value FROM meta WHERE key='model'" 2>/dev/null || echo "")
     [ -n "$VMODEL" ] && ok "vectors.db: $VCOUNT vectors, model=$VMODEL" || warn "vectors.db: $VCOUNT vectors, NO model stamp" "rebuild: bash $MEMORY_SYSTEM/bin/index.sh --full"
@@ -223,7 +230,9 @@ fi
 # model cache location — TMPDIR caches get purged by macOS, silently evicting the
 # ~2GB weights and breaking all vector search until reindex (the 16-day outage).
 PERSIST_CACHE="${FASTEMBED_CACHE_PATH:-$HOME/.cache/fastembed}"
-if [ -d "$PERSIST_CACHE" ] && find "$PERSIST_CACHE" -iname "*e5-large*" -maxdepth 2 >/dev/null 2>&1 && [ -n "$(find "$PERSIST_CACHE" -iname '*e5-large*' -maxdepth 2 2>/dev/null)" ]; then
+if [ -n "$NO_MODEL" ]; then
+    :   # no model of this computer takes part in a search
+elif [ -d "$PERSIST_CACHE" ] && find "$PERSIST_CACHE" -iname "*e5-large*" -maxdepth 2 >/dev/null 2>&1 && [ -n "$(find "$PERSIST_CACHE" -iname '*e5-large*' -maxdepth 2 2>/dev/null)" ]; then
     ok "model cache persistent: $PERSIST_CACHE"
 else
     TMP_CACHE=$(find "${TMPDIR:-/tmp}" -maxdepth 2 -iname "fastembed_cache" -type d 2>/dev/null | head -1)
@@ -237,7 +246,7 @@ fi
 # matches. It can go missing independently of e5 (an emptied onnx/ dir → fastembed
 # believes it is cached but the file is gone), silently disabling rerank salvage and
 # degrading cross-lingual recall while everything else looks healthy.
-if python3 -c "import fastembed" 2>/dev/null; then
+if [ -z "$NO_MODEL" ] && python3 -c "import fastembed" 2>/dev/null; then
     JINA_ONNX=$(find "$PERSIST_CACHE" -path "*jina-reranker*" -name "model.onnx" 2>/dev/null | head -1)
     if [ -n "$JINA_ONNX" ]; then
         ok "cross-encoder reranker present (jina) — cross-lingual salvage active"

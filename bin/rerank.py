@@ -33,13 +33,22 @@ _unavailable = False
 def get_model():
     global _model
     if _model is None:
+        from model_gate import allow_model
+        allow_model()
         from resource_budget import apply_background_policy, compute_slot, settings
         apply_background_policy()
         with compute_slot("cpu"):
             from fastembed.rerank.cross_encoder import TextCrossEncoder
             policy = settings()
             kwargs = {"threads": policy["threads"]} if policy["enabled"] else {}
-            _model = TextCrossEncoder(model_name=MODEL_NAME, cache_dir=FASTEMBED_CACHE,
+            folder, name = os.environ.get("EIDETIC_CHECK_MODEL_DIR", "").strip(), MODEL_NAME
+            if folder:   # another build of the same model, for example the compact one
+                from fastembed.common.model_description import ModelSource
+                name = "eidetic-check"
+                TextCrossEncoder.add_custom_model(model=name, sources=ModelSource(hf=MODEL_NAME),
+                                                  model_file="onnx/model_quantized.onnx")
+                kwargs["specific_model_path"] = os.path.expanduser(folder)
+            _model = TextCrossEncoder(model_name=name, cache_dir=FASTEMBED_CACHE,
                                       providers=["CPUExecutionProvider"], **kwargs)
     return _model
 

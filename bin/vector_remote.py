@@ -13,6 +13,8 @@ Only an empty store starts without this proof.
 A search asks for the vector of its question the same way (question()). It waits five
 seconds and then answers by words only; the model never starts here for it. One line
 per question goes to events/question-vectors.log: time, seconds, result, never the text.
+EIDETIC_CHECK_COMMAND, usually the same command, does the second check of a search there
+(check(), events/question-checks.log).
 
 Usage: vector_remote.py <index.db> <vectors.db> [seconds]
 """
@@ -20,6 +22,7 @@ Usage: vector_remote.py <index.db> <vectors.db> [seconds]
 import base64
 import contextlib
 import json
+import math
 import os
 import shlex
 import signal
@@ -38,6 +41,7 @@ UNAVAILABLE = 75
 QUESTION_SECONDS = 5
 DIFFERENT = "the other machine gives different vectors for known texts"
 QUESTION_LOG = "question-vectors.log"
+CHECK_LOG = "question-checks.log"
 
 from embed_worker import REFUSAL, text_key
 
@@ -68,9 +72,19 @@ def refusal(done):
 
 def ask(command, geometry, texts, seconds, kind="passage", patience=60):
     """(exit code, reason, vectors of the first texts in their order)"""
-    request = json.dumps({"geometry": geometry, "seconds": seconds, "kind": kind, "texts": texts})
+    code, reason, vectors = call(command, {"geometry": geometry, "seconds": seconds, "kind": kind, "texts": texts},
+                                 "vectors", patience)
     try:
-        done = subprocess.run(shlex.split(command), input=request, capture_output=True, text=True,
+        return code, reason, [base64.b64decode(blob, validate=True) for blob in vectors]
+    except (ValueError, TypeError):
+        return 1, "the answer is not readable", []
+
+
+def call(command, request, wanted, patience):
+    """(exit code, reason, what the other machine says to the first texts)"""
+    seconds, texts = request["seconds"], request["texts"]
+    try:
+        done = subprocess.run(shlex.split(command), input=json.dumps(request), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=seconds + patience,
                               # survives exec: ends the command also when this process is killed
                               preexec_fn=lambda: signal.alarm(int(seconds) + 90))
@@ -82,12 +96,12 @@ def ask(command, geometry, texts, seconds, kind="passage", patience=60):
         return (UNAVAILABLE if done.returncode in (75, 255) else 1), refusal(done), []
     try:
         answer = json.loads(done.stdout)
-        if answer["geometry"] != geometry:
+        if answer["geometry"] != request["geometry"]:
             return 1, "answer from another embedder", []
-        keys = [key for key, _ in answer["vectors"]]
+        keys = [key for key, _ in answer[wanted]]
         if not keys or keys != [text_key(text) for text in texts[:len(keys)]]:
-            return 1, "the vectors do not belong to the texts", []
-        return 0, "", [base64.b64decode(blob, validate=True) for _, blob in answer["vectors"]]
+            return 1, "the " + wanted + " do not belong to the texts", []
+        return 0, "", [value for _, value in answer[wanted]]
     except (ValueError, KeyError, TypeError):
         return 1, "the answer is not readable", []
 
@@ -123,15 +137,32 @@ def question(command, text, embed, root):
         code, reason, vectors = ask(command, embed.geometry(), [text], QUESTION_SECONDS, kind="query", patience=0)
     if not code:
         reason = wrong(vectors, [], embed.VECTOR_DIM) if len(vectors) == 1 else "no vector came back"
+    count(root, QUESTION_LOG, begin, reason)
+    return (None, reason) if reason else (vectors[0], "")
+
+
+def check(command, text, notes, root):
+    """(scores of the second check in the order of the notes, "") or ([], why there are none)."""
+    from rerank import MODEL_NAME
+    begin = time.monotonic()
+    code, reason, scores = call(command, {"geometry": {"check": MODEL_NAME}, "seconds": QUESTION_SECONDS,
+                                          "kind": "check", "question": text, "texts": notes}, "scores", 0)
+    if not code and (len(scores) != len(notes) or not all(
+            isinstance(s, (int, float)) and math.isfinite(s) for s in scores)):
+        reason = "the answer is not readable"
+    count(root, CHECK_LOG, begin, reason)
+    return ([], reason) if reason else (scores, "")
+
+
+def count(root, name, begin, reason):
     try:
-        log = os.path.join(str(root), "events", QUESTION_LOG)
+        log = os.path.join(str(root), "events", name)
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, "a", encoding="utf-8") as f:
             f.write("{} {:.1f} {}\n".format(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                             time.monotonic() - begin, reason or "answered"))
     except OSError:
         pass   # a count must not cost an answer
-    return (None, reason) if reason else (vectors[0], "")
 
 
 def main(argv):

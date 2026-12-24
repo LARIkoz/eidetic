@@ -14,6 +14,8 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
 
@@ -556,16 +558,29 @@ class D1BodyTest(M2Base, TriggerMixin):
         self.assertIn("[[trigger-card]]", m2.current_region_body(after))
 
     def test_bounded_growth_real_body(self):
+        # The region is replaced, so it stays as long as it is. The evidence is a log
+        # by design: one line for every real edit, none for a repeated one. Each edit
+        # gets a second of its own here: events are told apart by second and type, so
+        # a second edit within one second is put off, and this test used to pass only
+        # because nothing after the first edit was written.
         p = self._write("g.md", _card("g-page", source="agent-extracted", body="User body."))
         n = self._write("gn.md", _card("gn-page", source="agent-extracted", body="Neighbor."))
         tp, tm = self._trig()
-        sizes = []
-        for i in range(5):
-            m2.process_trigger(self.db, tp, tm, f"trig {i}",
-                               neighbors=[{"score": 0.9, "path": p}, {"score": 0.85, "path": n}],
-                               confirmer=NO, supersedes=NOSUP)
-            sizes.append(len(self._read(p)))
-        self.assertLessEqual(max(sizes) - min(sizes), 3, f"unbounded growth {sizes}")
+        regions, rest = [], []
+        for i in (0, 1, 2, 3, 4, 4, 4):
+            with mock.patch.object(m2._EV, "datetime") as clock:
+                clock.now.return_value = datetime(2026, 1, 1, 12, 0, len(rest))
+                out = m2.process_trigger(self.db, tp, tm, f"trig {i}",
+                                         neighbors=[{"score": 0.9, "path": p}, {"score": 0.85, "path": n}],
+                                         confirmer=NO, supersedes=NOSUP)
+            page = self._read(p)
+            regions.append(len(m2.current_region_body(page)))
+            rest.append(len(page) - regions[-1])
+            self.assertEqual(out[0]["action"], "edited" if len(rest) <= 5 else "idempotent_skip")
+            self.assertEqual(len(self._events(p)), min(len(rest), 5))
+        self.assertEqual(len(set(regions)), 1, f"unbounded growth {regions}")
+        steps = [b - a for a, b in zip(rest, rest[1:])]
+        self.assertEqual(steps, [steps[0]] * 4 + [0, 0], "more than one line for an edit")
 
 
 # --- D2: supersession classifier ---------------------------------------------

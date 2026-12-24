@@ -11,9 +11,18 @@ EIDETIC_MAX_LOAD_PER_CORE), set in the environment of the command. A question of
 search ("kind": "query") is a second of work: only a real shortage of memory refuses
 it (EIDETIC_QUESTION_MIN_FREE_PCT, 10), and one at a time is answered.
 
+The second check of a search ("kind": "check") reads the question and a few notes with
+the cross-encoder. It is meant to stay out of the way: lowest priority, one at a time,
+only with EIDETIC_CHECK_MIN_FREE_PCT (25) of memory free, ended for good when the
+seconds of the request are over. EIDETIC_CHECK_GATE names a command that says whether
+it may run now (exit 0); it has one second. EIDETIC_CHECK_MODEL_DIR: a folder with the
+compact build of the model (onnx/model_quantized.onnx and the tokenizer files).
+
 Request:  {"geometry": {...}, "seconds": 120, "kind": "passage" or "query", "texts": ["...", ...]}
 Answer:   {"geometry": {...}, "vectors": [["<text_key>", "<base64 float32>"], ...]}
           for the first texts; fewer than asked when the time ran out
+Check:    {"kind": "check", "seconds": 5, "question": "...", "texts": [...], "geometry": {"check": "<model>"}}
+Answer:   {"geometry": {"check": "<model>"}, "scores": [["<text_key>", <number>], ...]}
 A refusal is one line on stderr that starts with REFUSAL and holds no text.
 """
 
@@ -22,7 +31,9 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -41,11 +52,23 @@ def text_key(text):
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
-def question_reason():
+def gate_reason():
+    gate = os.environ.get("EIDETIC_CHECK_GATE", "").strip()
+    if not gate:
+        return ""
+    try:
+        done = subprocess.run(shlex.split(gate), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "nobody says whether the check may run"
+    return "reserved for other work" if done.returncode else ""
+
+
+def question_reason(least_free=("EIDETIC_QUESTION_MIN_FREE_PCT", 10)):
     """Why a question cannot be answered now. Its turn lasts until this process ends."""
     from maintenance_runner import number, pressure
     level, free, _ = pressure()
-    if level >= 4 or free < number("EIDETIC_QUESTION_MIN_FREE_PCT", 10):
+    if level >= 4 or free < number(*least_free):
         return "short of memory, {:.0f}% free".format(free)
     turn = os.open(os.path.join(tempfile.gettempdir(), "eidetic-question-{}.lock".format(os.getuid())),
                    os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -60,12 +83,37 @@ def question_reason():
             time.sleep(0.05)
 
 
+def check(request, answer):
+    """Scores of the cross-encoder. The alarm ends the process whatever it is doing."""
+    signal.alarm(max(1, min(60, int(request["seconds"]))))
+    os.nice(19)
+    reason = gate_reason() or question_reason(("EIDETIC_CHECK_MIN_FREE_PCT", 25))
+    if reason:
+        print(REFUSAL + "busy, " + reason, file=sys.stderr)
+        return 75
+    import rerank
+    geometry = {"check": rerank.MODEL_NAME}
+    if request["geometry"] != geometry:
+        print(REFUSAL + "another model there", file=sys.stderr)
+        return 78
+    texts = request["texts"]
+    scores = rerank.scores(request["question"], texts)
+    if len(scores) != len(texts):
+        print(REFUSAL + "the model for the check does not run there", file=sys.stderr)
+        return 1
+    with os.fdopen(answer, "w", encoding="utf-8") as out:
+        json.dump({"geometry": geometry, "scores": [(text_key(t), s) for t, s in zip(texts, scores)]}, out)
+    return 0
+
+
 def main():
     answer = os.dup(1)
     os.dup2(2, 1)   # whatever a library prints must not get into the answer
     # The caller may be gone without this process hearing of it, also while it reads.
     signal.alarm(60)
     request = json.load(sys.stdin)
+    if request.get("kind") == "check":
+        return check(request, answer)
     seconds = min(LONGEST, float(request["seconds"]))
     signal.alarm(int(seconds) + 60)
     end = time.monotonic() + seconds

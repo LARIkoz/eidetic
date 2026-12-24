@@ -198,6 +198,30 @@ class WorkerTest(unittest.TestCase):
             self.assertIn("other questions first", waited.stderr)
             self.assertEqual(self.ask().returncode, 0)      # texts of notes do not wait for it
 
+    def check(self, gate="", free=50, seconds=30, scores="[1.5 for t in docs]"):
+        program = ("import sys, time; sys.path.insert(0, {!r})\n"
+                   "import maintenance_runner, rerank, embed_worker\n"
+                   "maintenance_runner.pressure = lambda: (1, {}, 99)\n"
+                   "rerank.scores = lambda query, docs: {}\n"
+                   "sys.exit(embed_worker.main())\n").format(str(REPO / "bin"), free, scores)
+        request = {"geometry": {"check": "jinaai/jina-reranker-v2-base-multilingual"}, "seconds": seconds,
+                   "kind": "check", "question": "q", "texts": ["a", "b"]}
+        return subprocess.run([sys.executable, "-c", program], input=json.dumps(request), text=True,
+                              capture_output=True, timeout=60, env=dict(os.environ, EIDETIC_CHECK_GATE=gate))
+
+    def test_the_second_check_stays_out_of_the_way(self):
+        answer = json.loads(self.check(gate="true").stdout)
+        self.assertEqual(answer["scores"], [[embed_worker.text_key(t), 1.5] for t in "ab"])
+        for reason, how in (("reserved for other work", {"gate": "false"}), ("nobody says", {"gate": "/no/such/gate"}),
+                            ("nobody says", {"gate": "sleep 5"}), ("short of memory", {"free": 24})):
+            done = self.check(**how)
+            self.assertEqual((done.returncode, done.stdout), (75, ""), how)
+            self.assertIn(reason, done.stderr)
+        begin = time.time()
+        self.assertLess(self.check(seconds=2, scores="time.sleep(30)").returncode, 0)   # ended, not asked to end
+        self.assertLess(time.time() - begin, 15)
+        self.assertEqual(self.check(scores="[]").returncode, 1)
+
     def test_a_lost_text_is_no_answer(self):
         lost = self.ask(loses=1)
         self.assertEqual((lost.returncode, lost.stdout), (1, ""))
@@ -231,7 +255,7 @@ class QuestionTest(unittest.TestCase):
         (self.root / "bin/embed.py").write_text((REPO / "bin/embed.py").read_text().replace(
             "def _embed_prefixed(texts):", "def _embed_prefixed(texts):\n    open({!r}, 'w').close()\n    return []\n\n"
             "def _unused(texts):".format(str(self.home / "model-here"))))
-        (self.root / "bin/rerank.py").write_text("def scores(query, docs):\n    open({!r}, 'w').close()\n    return [9.0] * len(docs)\n"
+        (self.root / "bin/rerank.py").write_text("MODEL_NAME = 'm'\ndef scores(query, docs):\n    open({!r}, 'w').close()\n    return [9.0] * len(docs)\n"
                                                  .format(str(self.home / "model-here")))
         self.answer("json.dump({{'geometry': r['geometry'], 'vectors': [[text_key(t), base64.b64encode("
                     "np.eye(1, {}, dtype=np.float32).tobytes()).decode()] for t in r['texts']]}}, sys.stdout)".format(
@@ -297,6 +321,35 @@ class QuestionTest(unittest.TestCase):
             start(way)
             self.assertTrue(trace.exists(), way)
             trace.unlink()
+
+    def test_the_second_check_is_done_by_the_other_machine(self):
+        self.answer("if r['kind'] == 'check':\n"
+                    "    assert r['question'] == 'полосатая лошадь' and r['seconds'] == 5\n"
+                    "    json.dump({{'geometry': r['geometry'], 'scores': [[text_key(t), SCORE] for t in r['texts']]}}, sys.stdout)\n"
+                    "    sys.exit()\n"
+                    "v = np.eye(1, {}, dtype=np.float32)[0] * 0.83; v[1] = (1 - 0.83 ** 2) ** 0.5\n"
+                    "json.dump({{'geometry': r['geometry'], 'vectors': [[text_key(t), base64.b64encode("
+                    "v.tobytes()).decode()] for t in r['texts']]}}, sys.stdout)".format(embed.VECTOR_DIM))
+        program = (self.home / "other.py").read_text()
+
+        def plain():
+            done = subprocess.run([sys.executable, str(self.root / "bin/search_impl.py"), str(self.root / "db/index.db"),
+                                   "полосатая лошадь"], env=self.env, capture_output=True, text=True, timeout=40)
+            self.assertFalse((self.home / "model-here").exists())
+            self.assertIn("zebra", done.stdout, done.stderr)
+            return done.stdout
+        self.assertIn("could not be checked", plain())        # not set up: no request for it
+        with open(self.root / "local.env", "a") as f:
+            f.write("EIDETIC_CHECK_COMMAND={} {}\n".format(sys.executable, self.home / "other.py"))
+        for score, said in (("0.5", "a second check confirms it"), ("-3.0", "probably about something else"),
+                            ("float('nan')", "could not be checked"), ("sys.exit(75)", "could not be checked")):
+            (self.home / "other.py").write_text(program.replace("SCORE", score))
+            self.assertIn(said, plain(), score)
+        log = (self.root / "events/question-checks.log").read_text().splitlines()
+        self.assertEqual([line.split(" ", 2)[2] for line in log],
+                         ["answered", "answered", "the answer is not readable", "exit 75 on the other machine"])
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.assertIn("second checks: 4 asked, 2 refused (", runner.status(self.root)[0])
 
     def test_no_answer_means_words_only_and_says_so(self):
         for code, why in (("print('eidetic: busy, short of memory', file=sys.stderr); sys.exit(75)", "short of memory"),
@@ -398,6 +451,16 @@ class ScheduleTest(unittest.TestCase):
         self.result = (0, "")
         self.at(12)
         self.assertFalse(vector_remote.doubted(self.root))
+
+    def test_a_doubt_is_checked_again_by_time_and_needs_no_new_text(self):
+        self.result = (1, vector_remote.DIFFERENT)
+        self.at(0)
+        self.gap = (100, 0)
+        self.assertEqual([self.at(h) for h in (0.05, 0.1)], [[], ["remote"]])
+        self.result = (0, "")
+        self.assertEqual(self.at(0.5), ["remote"])
+        self.assertFalse(vector_remote.doubted(self.root))
+        self.assertEqual(self.at(9), [])
 
     def test_a_store_that_is_missing_or_far_behind_goes_on_soon(self):
         self.gap = (9000, 8000)

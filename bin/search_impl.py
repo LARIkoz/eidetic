@@ -41,22 +41,21 @@ VECTOR_MIN_SIM = 0.795
 VECTOR_MEDIUM_CONFIDENCE = 0.80
 VECTOR_HIGH_CONFIDENCE = 0.86
 MULTILINGUAL_VECTOR_MIN_SIM = 0.795
-MULTILINGUAL_VECTOR_MEDIUM_CONFIDENCE = 0.80
-MULTILINGUAL_VECTOR_HIGH_CONFIDENCE = 0.86
 # Two-signal gate: e5 cosine in the [medium, high) band cannot separate a true
 # cross-lingual match (~0.83) from topical garbage (~0.83) — measured. A
 # vector-only result needs at least this many query content-tokens present in
 # its text before it is allowed to reach "medium" confidence.
 VECTOR_CORROBORATION_MIN = 2
-# Third signal for the ambiguous band when lexical corroboration is impossible
-# (a RU->EN paraphrase shares zero anchor tokens with its EN target). A
-# multilingual cross-encoder joint-encodes (query, doc) and separates a true
-# cross-lingual match from topical garbage where cosine + lexical cannot.
-# Calibrated 2026-05-31 on the live corpus: 10 true queries scored >= -0.89,
-# 8 plausible-but-absent garbage probes scored <= -1.66 (gap +0.775). tau -1.2
-# keeps a 0.46 margin over garbage and 0.31 under the weakest true match.
-CROSS_ENCODER_CONFIRM_MIN = -1.2
-CROSS_ENCODER_MAX_CANDIDATES = 5
+# The second check: a multilingual cross-encoder reads question and note together and
+# tells an answer from a note that is merely close, which the cosine cannot (nor its
+# distance from the average cosine of the question). Measured 2026-12-24 on 154 questions
+# (half Russian; the limit was chosen on one half): at -1.4 the right note came with 76 of
+# 81 questions that have one, and something was shown for 2 of 40 about foreign subjects
+# (before: 72 and 10). A note about the same subject as the question still passes often.
+CHECK_CONFIRMS = -1.4
+CHECKED_RESULTS = 5
+CLOSEST_SHOWN = 3
+CLOSEST_SHOWN_UNCHECKED = 5   # the right note was among five in 74 of 81, among three in 68
 CONFIDENCE_ORDER = {"low": 0, "medium": 1, "high": 2}
 DETAIL_ID_PREFIX = "mem_"
 STOPWORDS = {
@@ -462,96 +461,53 @@ def _lexical_corroboration(result, query_tokens):
     return sum(1 for token in query_tokens if token in text_tokens)
 
 
-def _ambiguous_vector(result):
-    """True when a vector-only hit sits in the [medium, high) band — the zone
-    where cosine alone cannot tell a true cross-lingual match from garbage."""
-    if (result.get("match") or "") != "vector":
-        return False
-    vector_score = float(result.get("vector_score") or 0)
-    profile = result.get("vector_profile") or "strict"
-    medium = (
-        MULTILINGUAL_VECTOR_MEDIUM_CONFIDENCE
-        if profile == "multilingual"
-        else VECTOR_MEDIUM_CONFIDENCE
-    )
-    high = (
-        MULTILINGUAL_VECTOR_HIGH_CONFIDENCE
-        if profile == "multilingual"
-        else VECTOR_HIGH_CONFIDENCE
-    )
-    return medium <= vector_score < high
+def _by_words(result):
+    """(level, reason) as far as the words of the question carry a hit, else None. In a
+    hybrid hit the cosine must not count as quality of the words."""
+    match = result.get("match") or ""
+    quality = float(result.get("word_quality", result.get("match_quality")) or 0)
+    if match == "phrase":
+        return ("high" if quality >= 1.0 else "medium"), "exact phrase match"
+    if match == "and" and quality >= 0.7:
+        return ("high", "all query terms matched") if quality >= 1.0 else ("medium", "most query terms matched")
+    if match == "or" and quality >= 0.8:
+        return "medium", "broad keyword match"
+    if match == "hybrid" and quality >= 0.7:
+        if quality >= 1.0 and float(result.get("vector_score") or 0) >= VECTOR_MEDIUM_CONFIDENCE:
+            return "high", "keyword and vector agree"
+        return "medium", "most query terms matched, close in meaning"
+    return None
 
 
 def _classify_confidence(result, query_tokens=None):
     """Classify retrieval confidence separately from ranking score.
 
     RRF and compound scores are ranking mechanics, not user-facing certainty.
-    Keep this conservative: exact/all-term FTS can be high, vector-only needs
-    a much stronger similarity before it is treated as actionable recall.
+    Words carry a hit on their own; closeness in meaning needs a second signal:
+    the check by the cross-encoder, or without one shared words of the question.
     """
-    match = result.get("match") or ""
-    match_quality = float(result.get("match_quality") or 0)
     vector_score = float(result.get("vector_score") or 0)
-    vector_profile = result.get("vector_profile") or "strict"
-    vector_medium = (
-        MULTILINGUAL_VECTOR_MEDIUM_CONFIDENCE
-        if vector_profile == "multilingual"
-        else VECTOR_MEDIUM_CONFIDENCE
-    )
-    vector_high = (
-        MULTILINGUAL_VECTOR_HIGH_CONFIDENCE
-        if vector_profile == "multilingual"
-        else VECTOR_HIGH_CONFIDENCE
-    )
+    ce_score = result.get("ce_score")
     source = result.get("source") or ""
     freshness = float(result.get("freshness") or 0.7)
     status = (result.get("status") or "current").lower()
     superseded_by = result.get("superseded_by") or ""
 
-    level = "low"
-    reason = "weak lexical/vector match"
-
-    if match == "phrase":
-        level = "high" if match_quality >= 1.0 else "medium"
-        reason = "exact phrase match"
-    elif match == "and":
-        if match_quality >= 1.0:
-            level = "high"
-            reason = "all query terms matched"
-        elif match_quality >= 0.7:
+    level, reason = _by_words(result) or ("low", "")
+    if not reason:
+        if ce_score is not None and ce_score >= CHECK_CONFIRMS:
+            level = "high" if vector_score >= VECTOR_HIGH_CONFIDENCE else "medium"
+            reason = "semantic match, confirmed by the second check"
+        elif ce_score is not None:
+            reason = "semantic match, not confirmed by the second check"
+        elif (vector_score >= VECTOR_MEDIUM_CONFIDENCE
+              and _lexical_corroboration(result, query_tokens) >= VECTOR_CORROBORATION_MIN):
             level = "medium"
-            reason = "most query terms matched"
-    elif match == "or":
-        if match_quality >= 0.8:
-            level = "medium"
-            reason = "broad keyword match"
-    elif match == "hybrid":
-        if match_quality >= 1.0 and vector_score >= vector_medium:
-            level = "high"
-            reason = "keyword and vector agree"
-        elif match_quality >= 0.7 or vector_score >= vector_medium:
-            level = "medium"
-            reason = "partial keyword/vector agreement"
-    elif match == "vector":
-        if vector_score >= vector_high:
-            level = "high"
-            reason = "strong semantic match"
-        elif vector_score >= vector_medium:
-            # Ambiguous e5 band: require a second signal before trusting a
-            # vector-only hit as actionable. Lexical corroboration is the cheap
-            # signal; cross-lingual paraphrases share no tokens, so a
-            # cross-encoder logit (attached by the salvage pass) is the
-            # fallback. Without either, flagged low so garbage stays suppressed.
-            ce_score = result.get("ce_score")
-            if _lexical_corroboration(result, query_tokens) >= VECTOR_CORROBORATION_MIN:
-                level = "medium"
-                reason = "semantic match + lexical corroboration"
-            elif ce_score is not None and ce_score >= CROSS_ENCODER_CONFIRM_MIN:
-                level = "medium"
-                reason = "semantic match + cross-encoder confirmation"
-            else:
-                level = "low"
-                reason = "semantic-only in ambiguous band; no lexical corroboration"
+            reason = "semantic match + lexical corroboration"
+        elif vector_score >= VECTOR_MEDIUM_CONFIDENCE:
+            reason = "semantic match, not checked"
+        else:
+            reason = "weak lexical/vector match"
 
     if source == "agent-extracted":
         level = _cap_confidence(level, "medium")
@@ -566,56 +522,56 @@ def _classify_confidence(result, query_tokens=None):
     return level, reason
 
 
-def _cross_encoder_salvage(results, query, query_tokens):
-    """Rescue true cross-lingual hits the bi-encoder + lexical gate suppressed.
+def _second_check(results, query):
+    """Let the cross-encoder judge the first results where words do not carry any hit.
 
-    Runs only when the whole result set is about to be reported as "no confident
-    results" yet a vector candidate sits in the ambiguous band. Loads the
-    multilingual cross-encoder lazily (1GB ONNX) and only for those candidates,
-    so confident queries never pay for it, and never where another machine
-    computes the vectors. A logit >= CROSS_ENCODER_CONFIRM_MIN
-    promotes the hit to "medium"; everything else is left untouched.
+    With EIDETIC_CHECK_COMMAND another machine does it. A local one costs a load of
+    1 GB, so it runs only when nothing else speaks for a hit, and never where another
+    machine computes the vectors. No answer leaves the results unchecked, and the
+    output says so.
     """
-    eligible = [
-        r for r in results
-        if r.get("confidence") == "low" and _ambiguous_vector(r)
-    ][:CROSS_ENCODER_MAX_CANDIDATES]
-    if not eligible:
+    first = [r for r in results if r.get("path")][:CHECKED_RESULTS]
+    if not any(r.get("vector_score") for r in first) or any(_by_words(r) for r in results):
         return
-
+    texts = [_result_text(r) for r in first]
+    reason = "there is no second check on this computer"
+    scores = []
     try:
-        if _other_machine():
-            return
-        rerank_path = os.path.join(os.path.dirname(__file__), "rerank.py")
-        spec = importlib.util.spec_from_file_location("eidetic_rerank", rerank_path)
-        if spec is None or spec.loader is None:
-            return
-        rerank = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(rerank)
-        ce_scores = rerank.scores(query, [_result_text(r) for r in eligible])
-    except Exception:
-        return  # degrade to pre-rerank behaviour, never crash search
-
-    if len(ce_scores) != len(eligible):
+        command = _check_command()
+        if command:
+            import maintenance_runner
+            import vector_remote
+            scores, reason = vector_remote.check(command, query, texts, maintenance_runner.memory_root())
+        elif not _other_machine() and _best_confidence(results) == "low":
+            from model_gate import no_model, WHY
+            if no_model():
+                reason = WHY
+            else:
+                rerank_path = os.path.join(os.path.dirname(__file__), "rerank.py")
+                spec = importlib.util.spec_from_file_location("eidetic_rerank", rerank_path)
+                rerank = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(rerank)
+                scores = rerank.scores(query, texts)
+    except Exception as exc:   # never crash a search for it
+        reason = type(exc).__name__
+    if len(scores) != len(first):
+        _no_check.append(reason)
         return
-    for result, ce_score in zip(eligible, ce_scores):
-        result["ce_score"] = round(ce_score, 4)
-        level, reason = _classify_confidence(result, query_tokens)
-        result["confidence"] = level
-        result["confidence_reason"] = reason
+    for result, score in zip(first, scores):
+        result["ce_score"] = round(score, 4)
 
 
 def _annotate_confidence(results, query=None):
     query_tokens = _tokenize_query(query) if query else None
-    for result in results:
-        level, reason = _classify_confidence(result, query_tokens)
-        result["confidence"] = level
-        result["confidence_reason"] = reason
-        result.setdefault("retrieval_score", result.get("score", 0))
-    # Cross-lingual salvage: only when nothing reached "medium" by the cheap
-    # signals — the 1GB cross-encoder must not load on confident queries.
-    if query and _best_confidence(results) == "low":
-        _cross_encoder_salvage(results, query, query_tokens)
+
+    def classify():
+        for result in results:
+            result["confidence"], result["confidence_reason"] = _classify_confidence(result, query_tokens)
+            result.setdefault("retrieval_score", result.get("score", 0))
+    classify()
+    if query:
+        _second_check(results, query)
+        classify()
     return results
 
 
@@ -628,9 +584,37 @@ def _best_confidence(results):
     )
 
 
-def _search_response(query, limit, type_filter, results):
+def _verdict(query, results, degraded=""):
+    """(how the answer was found, a sentence for the reader, results worth showing).
+    "" and no sentence: carried by words, nothing to explain."""
+    if _best_confidence(results) != "low":
+        if any(_by_words(r) for r in results):
+            return "words", "", results
+        how = ("a second check confirms it" if any((r.get("ce_score") or -99) >= CHECK_CONFIRMS for r in results)
+               else "some words of the question occur too")
+        return "meaning", ("Found by meaning, " + how + ". A note about the same subject can look like an answer: "
+                           "read it before you rely on it."), results
+    close = [r for r in results if r.get("vector_score")]
+    if any(r.get("ce_score") is not None for r in close):
+        return "nothing certain", ("No confident results for: {}\nThe closest notes; a second check says they are "
+                                   "probably about something else.".format(query)), close[:CLOSEST_SHOWN]
+    if close:
+        return "meaning, not checked", (
+            "Not certain: {}\nThese notes are close in meaning, but it could not be checked whether they answer the "
+            "question ({}). Open one before you rely on it or say there is nothing.".format(
+                query, _no_check[0] if _no_check else "no second check")), close[:CLOSEST_SHOWN_UNCHECKED]
+    text = "No confident results for: {}\n".format(query) if results else "No results for: {}\n".format(query)
+    if degraded:
+        text += "This was a search by words only: {}.".format(degraded)
+    elif results:
+        text += "Weak candidates suppressed. Rephrase, add --type, or use --json to inspect them."
+    return "nothing certain", text.strip(), []
+
+
+def _search_response(query, limit, type_filter, results, degraded=""):
     best = _best_confidence(results)
     no_confident = CONFIDENCE_ORDER.get(best, 0) < CONFIDENCE_ORDER["medium"]
+    found_by, message, _ = _verdict(query, results, degraded)
     return {
         "query": query,
         "type_filter": type_filter,
@@ -638,7 +622,8 @@ def _search_response(query, limit, type_filter, results):
         "result_count": len(results),
         "best_confidence": best,
         "no_confident_results": no_confident,
-        "message": "No confident results; inspect weak candidates before using as memory." if no_confident else "",
+        "found_by": found_by,
+        "message": message,
         "results": results,
     }
 
@@ -672,8 +657,10 @@ def _print_full_results(query, results):
         print(f"  {r['snippet']}")
 
 
-def _print_brief_results(query, results, auto_broad=False):
-    if auto_broad:
+def _print_brief_results(query, results, auto_broad=False, title=True):
+    if not title:
+        pass
+    elif auto_broad:
         print(f"Compact broad-query results for: {query}")
     else:
         print(f"Compact results for: {query}")
@@ -1055,18 +1042,20 @@ def _enriched_results(db_path, query, limit, type_filter):
 
 NOT_BY_MEANING = "search by meaning was not available ({}); this is by words only, ask again shortly or in English"
 _elsewhere = None      # EIDETIC_VECTOR_COMMAND, "" without one, None before the first look
+_checker = None        # EIDETIC_CHECK_COMMAND, looked up together with it
 _no_question = []      # why the other machine gave no vector for a question
+_no_check = []         # why close notes went unchecked
 _compute_busy = False  # set at start when the shared CPU debt outlasts the wait
 
 
-def _vector_command():
-    """EIDETIC_VECTOR_COMMAND from where the maintenance runner reads it; no other
-    setting may change what a search does."""
+def _commands():
+    """EIDETIC_VECTOR_COMMAND and EIDETIC_CHECK_COMMAND from where the maintenance
+    runner reads them; no other setting may change what a search does."""
     import maintenance_runner
     before = dict(os.environ)
     try:
         maintenance_runner.load_settings(maintenance_runner.memory_root())
-        return maintenance_runner.remote_command()
+        return maintenance_runner.remote_command(), os.environ.get("EIDETIC_CHECK_COMMAND", "").strip()
     finally:
         os.environ.clear()
         os.environ.update(before)
@@ -1075,10 +1064,15 @@ def _vector_command():
 def _other_machine():
     """The command of the machine that computes for this one. With one, no search may
     load a model here: neither the embedder nor the cross-encoder."""
-    global _elsewhere
+    global _elsewhere, _checker
     if _elsewhere is None:
-        _elsewhere = _vector_command()
+        _elsewhere, _checker = _commands()
     return _elsewhere
+
+
+def _check_command():
+    _other_machine()
+    return _checker
 
 
 def _bounded_results(db_path, query, limit, type_filter):
@@ -1088,6 +1082,9 @@ def _bounded_results(db_path, query, limit, type_filter):
     # A confident exact lexical answer needs no model or subprocess at all.
     if not any(ord(c) > 127 for c in query) and not _needs_vector(native, limit):
         return native, ""
+    from model_gate import no_model, WHY
+    if no_model() and not _other_machine():
+        return native, WHY
     if _compute_busy:
         return native, "semantic search deferred, this machine is still paying for earlier work"
     request = json.dumps([db_path, query, limit, type_filter])
@@ -1102,7 +1099,9 @@ def _bounded_results(db_path, query, limit, type_filter):
         try:
             payload = json.loads(result.stdout)
             if isinstance(payload, dict):
-                return payload["results"], NOT_BY_MEANING.format(payload["no_question"])
+                _no_check.extend(payload["no_check"])
+                return payload["results"], (NOT_BY_MEANING.format(payload["no_question"][0])
+                                            if payload["no_question"] else "")
             if isinstance(payload, list):
                 return payload, ""
         except ValueError:
@@ -1127,19 +1126,19 @@ def search(db_path, query, limit=10, type_filter=None, output_json=False, json_o
     _log_usage(results, query, db_path)  # read-side telemetry (fail-open, opt-out)
 
     if output_json or json_object:
-        payload = _search_response(query, limit, type_filter, results) if json_object else results
+        payload = _search_response(query, limit, type_filter, results, degraded) if json_object else results
         if json_object:
             payload["retrieval_mode"] = "hybrid" if any(r.get("match") in {"vector", "hybrid"} for r in results) else "lexical"
             payload["degraded_reason"] = degraded
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
-        if not results:
-            print(f"No results for: {query}")
-            return
-
-        if _best_confidence(results) == "low":
-            print(f"No confident results for: {query}")
-            print("Weak candidates suppressed. Rephrase, add --type, or use --json to inspect them.")
+        sure = _best_confidence(results) != "low"
+        _, message, shown = _verdict(query, results, degraded)
+        if message:
+            print(message)
+        if not sure:
+            if shown:
+                _print_brief_results(query, shown, title=False)
             return
 
         auto_broad = output_mode == "auto" and _is_broad_query(query, results)
@@ -1284,6 +1283,7 @@ def _rrf_merge(fts_results, vec_results, limit, k=60, has_phrase=False):
             data[key] = r
         else:
             entry = data[key]
+            entry["word_quality"] = entry.get("match_quality", 0)
             entry["vector_score"] = max(entry.get("vector_score", 0), r.get("vector_score", 0))
             entry["vector_profile"] = r.get("vector_profile", entry.get("vector_profile", "strict"))
             entry["match"] = "hybrid"
@@ -1395,8 +1395,7 @@ if __name__ == "__main__":
             with redirect_stdout(sys.stderr):
                 _other_machine()
                 results = _enriched_results(*request)
-            if _no_question:
-                results = {"results": results, "no_question": _no_question[0]}
+            results = {"results": results, "no_question": _no_question, "no_check": _no_check}
             if deferred_count():
                 sys.exit(75)
             print(json.dumps(results, ensure_ascii=False))
