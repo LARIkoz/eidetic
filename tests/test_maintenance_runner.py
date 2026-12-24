@@ -1151,7 +1151,7 @@ class HookTest(Base):
         project.mkdir(parents=True)
         (project / "MEMORY.md").write_text("project memory")
         self.assertEqual(self.hook("smart-memory-inject.sh").returncode, 0)
-        self.assertEqual(self.rules.read_text(), "project memory")
+        self.assertEqual(self.rules.read_text(), "# Memory Context (auto-generated)\nproject memory")
         self.assertEqual(len(list(self.rules.parent.iterdir())), 1)
 
     def test_session_start_does_not_fix_the_capture_switch(self):
