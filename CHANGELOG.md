@@ -2,7 +2,7 @@
 
 All notable changes to Eidetic are documented here.
 
-## v5.16.0 (unreleased)
+## v5.16.0 (2026-12-24)
 
 - *A note found by meaning is no longer called nothing.* A question in another language than the notes shares no word with
   them. Such hits were mostly suppressed with "No confident results", which reads like "there is nothing". Now the search
