@@ -134,6 +134,41 @@ class NotesTest(unittest.TestCase):
             self.assertEqual(len(self.rows(self.index(), self.list)), 5)
         self.assertEqual(len(self.rows(self.index(), self.list)), 6)
 
+    def test_a_broken_insert_keeps_the_old_rows_and_commits_nothing(self):
+        self.index().close()
+        self.list.write_text("- foo\n- foo\n- foo\n")
+        with mock.patch.object(index_impl, "_free_headings", lambda headings: headings):
+            self.assertEqual(len(self.rows(self.index(), self.list)), 5)
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        index_impl.index_file(conn, str(self.cards / "card.md"), *index_impl.parse_frontmatter("changed text"))
+        self.assertTrue(conn.in_transaction)             # the caller commits, with its queue
+        conn.rollback()
+        self.assertIn("teal", self.rows(conn, self.cards / "card.md")[0][1])
+
+    def test_a_note_read_under_another_name_is_there_once(self):
+        self.setting(self.notes)
+        self.index().close()
+        os.symlink(self.notes, self.home / "alias")
+        self.setting("{}:{}".format(self.home / "alias", self.notes))
+        for full in (False, True):
+            conn = self.index(full)
+            self.assertEqual([r[0] for r in conn.execute("SELECT path FROM memory_chunks WHERE content LIKE '%fence%'")],
+                             [str(self.home / "alias/rule.md")])
+
+    def test_a_full_run_keeps_events_and_queue_of_an_unreadable_card(self):
+        card = self.cards / "card.md"
+        self.assertTrue(evidence.append_event(str(card), "confirmed"))
+        self.index().close()
+        os.chmod(card, 0)
+        self.addCleanup(os.chmod, card, 0o644)
+        if os.access(card, os.R_OK):
+            self.skipTest("root reads everything")
+        conn = self.index(full=True)
+        self.assertTrue(self.rows(conn, card))
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM card_events").fetchone()[0], 1)
+        self.assertEqual(index_impl.pending_ingest_paths(conn), [str(card)])
+
     def test_what_cannot_be_reached_stays_in_the_index(self):
         self.index().close()
         away = self.home / "bot-away"

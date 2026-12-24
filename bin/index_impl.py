@@ -1178,6 +1178,8 @@ def _index_note(conn, filepath, meta, body):
 
 def index_file(conn, filepath, meta, body):
     """Index a single file's sections into the database; after an error its old rows stand."""
+    if not conn.in_transaction:      # else RELEASE would commit the file before the queue and the markers
+        conn.execute("BEGIN")
     conn.execute("SAVEPOINT one_file")
     try:
         _index_file(conn, filepath, meta, body)
@@ -1491,7 +1493,7 @@ def run_full(conn, files):
                         surviving_pending.add(filepath)
             except Exception as e:
                 print(f"WARN: skip {filepath}: {e}", file=sys.stderr)
-        _keep_out_of_reach(conn, tmp_conn, files, memory_system_from_db(db_path))
+        surviving_pending |= pending_set & _keep_out_of_reach(conn, tmp_conn, files, memory_system_from_db(db_path))
         tmp_conn.commit()
         if propagate_declared_relations(tmp_conn) is False:
             tmp_conn.close()
@@ -1547,18 +1549,26 @@ def _note_out_of_reach(path, memory_system):
     could not be listed. Its rows stay; doctor.sh names the folder."""
     if not note_paths.names(path, memory_system):
         return False
-    if not os.path.isdir(os.path.dirname(path)):
+    try:
+        os.listdir(os.path.dirname(path))
+    except OSError:
         return True
-    named = os.path.normpath(path) in note_paths.configured(memory_system)
-    return os.path.exists(path) and (named or os.path.basename(path) not in EXCLUDE_FILES)
+    return False        # listed: deleted, or the same file is read under another name
 
 
 def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
     """A full run builds a new index: rows of a file that cannot be read now come from the old one."""
     have = {row[0] for row in tmp_conn.execute("SELECT path FROM index_meta")}
     listed = set(files)
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(memory_chunks)") if row[1] != "id"]
-    kept = 0
+    def copy(table, path):
+        names = {row[1] for row in tmp_conn.execute(f"PRAGMA table_info({table})")}
+        columns = [row[1] for row in conn.execute(f"PRAGMA table_info({table})") if row[1] in names and row[1] != "id"]
+        if columns:
+            rows = conn.execute("SELECT {} FROM {} WHERE path = ?".format(", ".join(columns), table), (path,)).fetchall()
+            tmp_conn.executemany("INSERT INTO {} ({}) VALUES ({})".format(
+                table, ", ".join(columns), ", ".join("?" * len(columns))), [tuple(r) for r in rows])
+
+    kept = set()
     for (path,) in conn.execute("SELECT path FROM index_meta").fetchall():
         if path in have:
             continue
@@ -1573,11 +1583,10 @@ def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
                 pass
         elif not (_unreadable(path) or _note_out_of_reach(path, memory_system)):
             continue
-        rows = conn.execute("SELECT {} FROM memory_chunks WHERE path = ?".format(", ".join(columns)), (path,)).fetchall()
-        tmp_conn.executemany("INSERT INTO memory_chunks ({}) VALUES ({})".format(
-            ", ".join(columns), ", ".join("?" * len(columns))), [tuple(r) for r in rows])
+        copy("memory_chunks", path)
+        copy("card_events", path)
         tmp_conn.execute("INSERT INTO index_meta (path, mtime) VALUES (?, -1)", (path,))   # read again when it can be
-        kept += 1
+        kept.add(path)
         print(f"WARN: keep {path}: not accessible now", file=sys.stderr)
     return kept
 
