@@ -67,7 +67,13 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(self.settings.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(Path(str(self.settings) + ".before-rollback").read_text()), now)
         self.assertEqual(self.scripts(), [])
-        self.assertEqual([p.name for p in (self.claude / "rules").iterdir()], ["memory-context.md.before-rollback"])
+        rules, heading = self.claude / "rules", "# Memory Context (auto-generated)\n"
+        for text in ("B", "B"):
+            (rules / "memory-context.md").write_text(heading + text)
+            self.assertEqual(self.rollback().returncode, 0)
+        self.assertEqual(sorted((p.name, p.read_text()) for p in rules.iterdir()), [
+            ("memory-context.md.before-rollback", heading + "context"),
+            ("memory-context.md.before-rollback-2", heading + "B")])
 
     def test_without_an_earlier_settings_file(self):
         self.settings.write_text(json.dumps(self.registered({})))

@@ -342,7 +342,11 @@ def rollback(memory_system=""):
     context = os.path.expanduser("~/.claude/rules/memory-context.md")
     if generated_context(context):
         # Out of the way, not deleted: somebody may have written into it. Claude Code loads only *.md.
-        os.replace(context, free_name(context, ".before-rollback") or context + ".before-rollback")
+        aside = free_name(context, ".before-rollback")
+        if aside:
+            os.replace(context, aside)
+        else:
+            os.unlink(context)   # the same content is there from an earlier time
     elif os.path.lexists(context):
         print("  Kept ~/.claude/rules/memory-context.md: Eidetic did not generate it")
 

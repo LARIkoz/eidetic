@@ -32,11 +32,15 @@ class RedactTest(unittest.TestCase):
     def test_a_quoted_password_goes_as_a_whole(self):
         for text in ('password = "my dog is brown"', "password: 'my dog is brown'", 'pwd="a dog"',
                      '{"passphrase": "my dog is brown"}', '{\\"password\\": \\"my dog is brown\\"}',
+                     r'password="my \" dog \" brown"', r"password='my \' dog \' brown'", r'{\"pwd\": \"my \\\" dog brown\"}',
+                     'password = "it\'s my dog"',
                      '\u043f\u0430\u0440\u043e\u043b\u044c: "my dog is brown"'):
             out = egress_redact.redact("before " + text + " after")
             self.assertNotIn("dog", out)
             self.assertNotIn("brown", out)
             self.assertTrue(out.startswith("before ") and out.endswith(" after"), out)
+        self.assertEqual(egress_redact.redact('a password: "my dog is ' + "brown " * 500 + "\nnext line"),
+                         "a password: [REDACTED-SECRET]\nnext line")
         self.assertEqual(egress_redact.redact('the password is asked for in "a window"'),
                          'the password is asked for in "a window"')
 
