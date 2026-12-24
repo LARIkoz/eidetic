@@ -26,6 +26,13 @@ All notable changes to Eidetic are documented here.
   dot, an underscore or a space found nothing. A subfolder of a repository and a second git worktree found nothing
   either; now they get the notes of the repository, as in Claude Code itself. And `app` no longer gets the notes of
   `app-two`. Automatic capture and `remember.py` file new notes by the same rule (`bin/project_names.py`).
+- *Fix: nothing goes to an outside model unredacted.* Keys, tokens, e-mail addresses and similar data are now taken out of
+  the conversations read by automatic capture, of the notes in the Obsidian export with polishing, and of a query
+  translated by `cli`. Until now only the check of a filed note did so.
+- *Fix: an index built through the engine API with `mlx` was never searched.* `Index.stamp()` now records the engine.
+- The messages of the topic bases name `eidetic-base`, the command that exists. The experimental route to a model of your
+  own has neutral setting names (`EIDETIC_LOCAL_URL`, `EIDETIC_LOCAL_TOKEN`, the choice `local`); the earlier ones go on
+  working. It now needs `EIDETIC_SHARED_ROOT`, which had a private folder as its default.
 - *Fix: the installer never touches what is yours.* A script of yours that has the name of one of Eidetic's hooks stops
   `install.sh` and `update.sh` before anything is changed; it used to be replaced. A longer hook command of yours that
   also starts one of Eidetic's scripts stays as it is. The copy of `settings.json` from before the first install is

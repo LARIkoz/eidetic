@@ -98,7 +98,7 @@ that cannot embed refuses loudly rather than writing an empty index.
 - **MINOR bumps** are additive only (new functions/fields that do not disturb
   existing callers).
 
-`Index.stamp()` records the embedder identity (model / dim / hash-scheme /
+`Index.stamp()` records the embedder identity (model / dim / hash-scheme / engine /
 fastembed version) into the index. `Index.search` compares those stamps against
 the live embedder and, on a mismatch (someone changed the model or upgraded
 fastembed under a built index), returns no hits with a one-line reason instead of
@@ -106,9 +106,8 @@ silently scoring meaningless cosines. To rebuild your own
 index, embed every row again and call `stamp()`; `index.sh --full` rebuilds only
 Eidetic's.
 
-**Known limit:** `Index.stamp()` does not record the engine `mlx`. With `mlx` as the
-active engine, `Index.search` therefore takes the index for a foreign one and
-returns no hits. Set `EIDETIC_EMBED_ENGINE=fastembed` for a consumer of this API.
+The stamp includes the engine. An index built with `mlx` before 5.15.0 has no such stamp and returns no hits; open it and
+call `stamp()` once, with the engine it was built with.
 
 ## Limits (v1.1)
 

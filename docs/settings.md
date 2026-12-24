@@ -67,9 +67,27 @@ English model run `EIDETIC_EMBED_PROFILE=english bash install.sh` first.
 Keep the version `0.8.0`: another version can compute different vectors, and Eidetic then falls back to keyword search
 until you rebuild the index.
 
-If the model is missing or does not answer in time, a search returns keyword results. Right after heavy work, such as
-the first indexing or several searches in a row, a search can also stop with `work deferred; retry recall later`: Eidetic
-is then keeping to its [resource budget](resource-budget.md). Try again a little later.
+If the model is missing or does not answer in time, a search returns keyword results and says so. The same happens right
+after heavy work, such as the first indexing: Eidetic is then keeping to its [resource budget](resource-budget.md).
+
+### Vectors from another computer
+
+If this computer rarely has memory to spare, another computer of yours can compute the vectors. Copy the folder `bin/` there,
+install the same embedding engine, and put one line into `~/.claude/memory-system/local.env` here:
+
+```bash
+EIDETIC_VECTOR_COMMAND=ssh -o BatchMode=yes HOST nice python3 eidetic/bin/embed_worker.py
+```
+
+The texts of new and changed notes go to that computer, and so does the question of a search. Nothing is kept there. Every
+request for notes also asks for three known texts; unless their vectors come back the same, nothing is stored.
+
+- New notes are sent every three hours. If the other computer is busy, Eidetic asks again after ten minutes.
+- A search waits five seconds for the vector of its question. Without an answer it returns keyword results and says so. It
+  never loads the model here.
+- The model here computes vectors only after a whole day without an answer.
+- `maintenance.sh status` shows which computer did the last run, since when the other one refuses, and how many questions
+  it answered in the last 24 hours.
 
 ## Automatic capture
 
@@ -85,7 +103,8 @@ bash ~/.claude/memory-system/bin/maintenance.sh capture off
 ```
 
 Excerpts of the conversation go to the model of your own command-line tool: `claude` first, `codex` if Claude gives no
-usable answer. A long conversation takes several requests. They count against your plan.
+usable answer. Keys, tokens, e-mail addresses and similar data are taken out first, as far as their form gives them away.
+A long conversation takes several requests. They count against your plan.
 
 - `EIDETIC_SIGNAL_MODEL=haiku bash install.sh` selects the cheaper Claude model; the default is `sonnet`.
 - `EIDETIC_SIGNAL_DELAY` sets how many seconds a conversation waits before it is read (3600).
@@ -102,7 +121,7 @@ the original and with the translation and merges both. Off by default. Choose wi
 | `apple`  | macOS, on the device                   | macOS 26 or newer, Xcode command line tools, the language added under System Settings → General → Translation Languages |
 | `opusmt` | a local model, Russian to English only | `ctranslate2`, `sentencepiece` and `huggingface_hub` in the same environment                                            |
 | `cli`    | the `codex` command                    | an account; the query is sent to the provider                                                                           |
-| `auto`   | the first of these that is available   | sends the query to a provider if only `cli` is available                                                                |
+| `auto`   | `apple`, or `opusmt` if that is missing | never sends the query to a provider                                                                                     |
 | `off`    | nothing                                |                                                                                                                         |
 
 If a translator fails, the search goes on without it.
@@ -180,7 +199,7 @@ Optional work waits while memory is short or the machine is busy:
 | ----------------------------- | ------- | ------------------------------------------------------ |
 | `EIDETIC_VECTOR_INTERVAL`     | 10800   | least number of seconds between two loads of the model |
 | `EIDETIC_VECTOR_MIN_FREE_PCT` | 40      | free memory in percent needed to load the model        |
-| `EIDETIC_VECTOR_QUIET`        | unset   | no model at these times, for example `09:00-18:00`     |
+| `EIDETIC_VECTOR_QUIET`        | unset   | no model at these times, for example `09:00-18:00`; separate several with commas |
 | `EIDETIC_MIN_FREE_PCT`        | 20      | free memory in percent needed for other optional work  |
 | `EIDETIC_MAX_LOAD_PER_CORE`   | 4       | highest load per core; 0 ignores the load              |
 
@@ -220,48 +239,27 @@ keyword search and session context work.
 
 ## Remove Eidetic
 
-Close your Claude Code sessions first. Then run this block. It stops the background process, takes Eidetic's own entries
-out of `settings.json`, keeps a copy of that file and leaves all other settings alone:
+Close your Claude Code sessions first. Then run:
 
 ```bash
-bash ~/.claude/memory-system/bin/maintenance.sh remove-agent
-cp ~/.claude/settings.json ~/.claude/settings.json.before-eidetic-removal
-python3 - << 'PY'
-import json, pathlib
-path = pathlib.Path("~/.claude/settings.json").expanduser()
-ours = ("smart-memory-inject.sh", "session-signals.sh", "semantic-maintenance.sh", "lifecycle-signals.sh")
-settings = json.loads(path.read_text(encoding="utf-8"))
-hooks = settings.get("hooks", {})
-for event in list(hooks):
-    kept = []
-    for entry in hooks[event]:
-        before = entry.get("hooks", [])
-        entry["hooks"] = [h for h in before if not any(name in h.get("command", "") for name in ours)]
-        if entry["hooks"] or not before:
-            kept.append(entry)
-    hooks[event] = kept
-    if not kept:
-        del hooks[event]
-path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-PY
-rm -f ~/.claude/hooks/{smart-memory-inject,session-signals,semantic-maintenance,lifecycle-signals}.sh
-rm -f ~/.claude/rules/memory-context.md
+bash ~/.claude/memory-system/bin/rollback.sh
 rm -f ~/.claude/skills/{memory-recall,eidetic-base}/SKILL.md
 rmdir ~/.claude/skills/memory-recall ~/.claude/skills/eidetic-base
 ```
 
+`rollback.sh` stops the background process and takes Eidetic's own entries, hook scripts and summary out. A longer command of
+yours that also starts one of these scripts stays, and so does that script; the program names it. All other settings stay as
+they are. Use the version from 5.15.0 on: before that, `rollback.sh` put back an old copy of `settings.json`. To get the
+newer one, run `update.sh` first.
+
 Your notes in `~/.claude/projects/` stay. So do two copies of your settings, which you can delete once Claude Code starts
-as usual: `~/.claude/settings.json.before-eidetic-removal` and `~/.claude/settings.json.pre-memory-system`. The folder `~/.claude/memory-system/` stays too, because `memory/` and
+as usual: `~/.claude/settings.json.before-rollback` and `~/.claude/settings.json.pre-memory-system`. The folder `~/.claude/memory-system/` stays too, because `memory/` and
 `signals/` inside it can hold notes that belong to no project. Look into them, then delete the folder. If you used
 semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
 
-Before each run the installer copied every script in `~/.claude/hooks/` to a file ending in `.bak`. These copies stay, in case
-a script of yours had the same name as one of Eidetic's; delete them when you do not need them. If you installed with
-`EIDETIC_SETUP_CRON=1`, also remove the line with `export-vault.sh` with `crontab -e`.
-
-Do not use `bin/rollback.sh` for the removal. It replaces `settings.json` with the copy made by the last run of the
-installer, so later changes are lost. After a second installation that copy already contains Eidetic's hooks, while three of
-the four scripts are deleted: Claude Code would then call hooks that do not exist.
+Versions before 5.15.0 copied every script in `~/.claude/hooks/` to a file ending in `.bak` before each installation. Delete
+these copies when you do not need them. If you installed with `EIDETIC_SETUP_CRON=1`, also remove the line with
+`export-vault.sh` with `crontab -e`.
 
 ## Experimental layers
 

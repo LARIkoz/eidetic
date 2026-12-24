@@ -92,4 +92,4 @@ in the same commit. `install.sh` and `update.sh` read the version from the badge
 - **Hook not firing:** Check `~/.claude/settings.json` — hooks must be registered under SessionStart and Stop.
 - **Search returns nothing:** Run `index.sh --full` to rebuild.
 - **memory-context.md empty:** Check if `~/.claude/rules/` directory exists. Check `health.sh` output.
-- **Remove it:** [docs/settings.md](docs/settings.md#remove-eidetic). `bin/rollback.sh` restores the `settings.json` saved by the last run of the installer, so later changes to it are lost.
+- **Remove it:** [docs/settings.md](docs/settings.md#remove-eidetic). `bin/rollback.sh` takes only Eidetic's own entries and scripts out.

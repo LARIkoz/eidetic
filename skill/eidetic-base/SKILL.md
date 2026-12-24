@@ -14,7 +14,7 @@ Same engine (keywords, plus vectors if installed), separate index, a folder of i
 scenarios, API-doc gotchas, the complete agent contract).
 
 The CLI is `python3 ~/.claude/memory-system/bin/base.py <cmd>`; `…` below stands for the path in front of `base.py`. Its
-messages say `eidetic base <cmd>`, which means the same; there is no program called `eidetic`.
+messages say `eidetic-base <cmd>`, which means the same.
 
 ## Contract — build a base end to end
 

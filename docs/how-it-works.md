@@ -34,12 +34,10 @@ A hook writes `~/.claude/rules/memory-context.md`, a file that Claude Code loads
 The hook reads the last finished index. It asks for a new one but does not wait for it, so a note you just wrote can
 appear one session later. If the index is missing, the previous context stays in place.
 
-**Known limit:** the notes of the current project are found by the path of the folder in which you started Claude Code.
-Claude Code turns every character of that path except letters and digits into a hyphen; Eidetic does so only with the
-slash. If the path contains a dot, an underscore or a space, or if you work in a second git worktree or in a subfolder of the
-repository, part 4 stays empty. A project whose path contains the path of the current one, such as `app-two` beside `app`,
-is mixed into part 4. The search covers all these notes as usual. All sessions share the one file, so the project that
-started last decides its content.
+The current project is the git repository: a session in a subfolder or in a second git worktree gets the same notes as one
+in the main folder, as in Claude Code's own memory. Notes that a tool filed under the name of the worktree itself are shown
+there too. Outside a repository the project is the folder in which you started Claude Code. All sessions share the one
+file, so the project that started last decides its content.
 
 ## Search
 

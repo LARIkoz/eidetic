@@ -183,8 +183,6 @@ alias eidetic-base='python3 ~/.claude/memory-system/bin/base.py'
 eidetic-base list
 ```
 
-Its own messages say `eidetic base <cmd>`. There is no program of that name; it means `eidetic-base <cmd>`.
-
 | `<cmd>`                                                          | What it does                                                                                                                                                                                  |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `init <name> [--dir DIR]`                                        | Scaffold `<root>/<name>-base/` (`docs/` + `notes/` + manifest + gitignored `db/` + `HOME.md`) and register it. `<root>` = `--dir` ▸ `$EIDETIC_BASES_DIR` ▸ `~/eidetic-bases` — **never cwd**. |

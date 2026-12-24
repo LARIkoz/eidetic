@@ -56,10 +56,6 @@ semantic search to a small installation, see [semantic search](docs/settings.md#
 list](#what-does-it-change-and-what-leaves-my-computer). You can [remove it](#update-pause-or-remove) at any time;
 your notes stay.
 
-**Check the path of your project.** If it contains anything but English letters, digits, hyphens and slashes, or if you
-start Claude Code in a subfolder of the repository or in a second git worktree, the summary does not yet have a section
-with the notes *of that project*. Your rules, notes changed in the last 14 days and the search work there too.
-
 **What happens next:** open a new Claude Code session. Eidetic has indexed the notes in `~/.claude/projects/*/memory/`,
 and Claude now sees a summary of them. With no notes yet there is little to see: ask Claude to remember something. To
 check the installation:
@@ -222,7 +218,7 @@ The installer expects the folder `~/.claude`. Windows is not supported.
 
 - `~/.claude/memory-system/`: the program, its index and its logs
 - `~/.claude/settings.json`: entries for four hooks; a copy from before the last run of the installer lies beside it
-- `~/.claude/hooks/`: four scripts, and a copy with the ending `.bak` of every `.sh` script that was there
+- `~/.claude/hooks/`: four scripts. If you have a script of the same name, the installer stops and changes nothing
 - `~/.claude/rules/memory-context.md`: the generated context that Claude Code loads
 - `~/.claude/skills/`: the skills `memory-recall` and `eidetic-base`
 - on macOS a LaunchAgent, `com.eidetic.maintenance`, which looks for work every 5 minutes
@@ -232,7 +228,10 @@ The installer expects the folder `~/.claude`. Windows is not supported.
 nothing installs itself. Models are downloaded when semantic search is set up or first used. Your notes reach the
 provider of the agent that reads them: Claude, and any other agent you connect. Beyond that, text goes to a model only
 if you use automatic capture (conversations), the Obsidian export without `--no-polish` (notes) or a query
-translator set to `cli`, which `auto` also falls back to (your search query). The logs of searches and tool calls stay local and hold no query text and no commands:
+translator set to `cli` (your search query). Keys, tokens, e-mail addresses and similar data are taken out first, as far
+as their form gives them away. If you let [another computer of yours](docs/settings.md#vectors-from-another-computer)
+compute the vectors, the notes and questions go there unchanged. The logs of searches and tool calls stay local and hold
+no query text and no commands:
 [details](docs/settings.md#local-logs).
 
 ## Update, pause or remove
@@ -244,9 +243,8 @@ bash ~/.claude/memory-system/bin/maintenance.sh off       # stop background work
 
 With maintenance off, search and session context keep working from the last index.
 
-To remove Eidetic, follow [Remove Eidetic](docs/settings.md#remove-eidetic): a short script that takes out its hooks,
-skills and summary and leaves your notes and other settings alone. You then delete the program folder yourself. Do not
-use `rollback.sh` for this: after a second installation it can leave broken hooks behind.
+To remove Eidetic, follow [Remove Eidetic](docs/settings.md#remove-eidetic): one command takes out its hooks and the
+summary and leaves your notes and other settings alone. You then delete the skills and the program folder yourself.
 
 ## How it works
 
