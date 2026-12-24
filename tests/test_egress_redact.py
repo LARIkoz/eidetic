@@ -85,8 +85,8 @@ class RedactTest(unittest.TestCase):
         for value in ('@"%s"', '$"%s"', '$@"%s"', 'u8"%s"', '#"%s"#', "$'%s'", 'r"%s"', '"""%s"""', "'''%s'''",
                       '@"say ""hi"" %s"', "'it''s %s'", '"""line\n%s\n"""'):
             text = "var password = " + value % "invented words" + ";"
-            self.assertNotIn("invented", redact(text), text)
-        self.assertIn('next = "keep"', redact('password = ""\nnext = "keep"'))
+            self.assertNotIn("invented", egress_redact.redact(text), text)
+        self.assertIn('next = "keep"', egress_redact.redact('password = ""\nnext = "keep"'))
 
     def test_personal_data(self):
         self.check("mail someone.name@gmail.com now", "someone.name", "EMAIL")
