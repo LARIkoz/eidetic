@@ -139,6 +139,9 @@ class MaintenanceRuntimeTest(unittest.TestCase):
         self.assertIn("capture is OFF", said(EIDETIC_SIGNALS="maybe"))   # not a choice
         self.assertEqual(said(EIDETIC_SIGNALS="on"), "")
         self.assertEqual(said({"env": {"EIDETIC_SIGNALS": "off"}}), "")
+        local.write_text("EIDETIC_SIGNALS=on\n")
+        self.assertIn("capture is OFF", said({"env": {"EIDETIC_SIGNALS": "maybe"}}))   # it hides the line below
+        self.assertEqual(said({"env": {"EIDETIC_SIGNALS": ""}}), "")
         local.write_text("EIDETIC_FEEDBACK_OVERFLOW=pointer\n")
         self.assertIn("capture is OFF", said())
         local.write_text("EIDETIC_FEEDBACK_OVERFLOW=pointer\nEIDETIC_SIGNALS=off\n")

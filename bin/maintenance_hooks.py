@@ -23,20 +23,24 @@ def capture_choice(text):
             "0": False, "off": False, "false": False, "no": False}.get(word)
 
 
+def local_capture(root):
+    """The first EIDETIC_SIGNALS line of local.env, as the hook reads it, or ""."""
+    try:
+        with open(os.path.join(str(root), "local.env"), encoding="utf-8", errors="replace") as f:
+            return (re.findall(r"^EIDETIC_SIGNALS=(.*)$", f.read(), re.M) or [""])[0]
+    except OSError:
+        return ""
+
+
 def capture_notice(settings, memory_system=""):
     """The text for an install that has not chosen yet, else "". Updaters of
     earlier versions import this module from the new files, so it reaches them too."""
     root = os.path.abspath(os.path.expanduser(memory_system or "~/.claude/memory-system"))
     environment = settings.get("env")
-    chosen = [os.environ.get("EIDETIC_SIGNALS"),
-              environment.get("EIDETIC_SIGNALS") if isinstance(environment, dict) else None]
-    try:
-        with open(os.path.join(root, "local.env"), encoding="utf-8", errors="replace") as f:
-            chosen += re.findall(r"^EIDETIC_SIGNALS=(.*)$", f.read(), re.M)[:1]   # the first counts
-    except OSError:
-        pass
-    if (os.path.exists(os.path.join(root, ".signals-off"))
-            or any(capture_choice(text) is not None for text in chosen)):
+    settings_value = environment.get("EIDETIC_SIGNALS") if isinstance(environment, dict) else None
+    counts = next((text for text in (os.environ.get("EIDETIC_SIGNALS"), settings_value, local_capture(root))
+                   if str(text or "").strip()), None)
+    if os.path.exists(os.path.join(root, ".signals-off")) or capture_choice(counts) is not None:
         return ""
     return CAPTURE_NOTICE.format(shlex.quote(os.path.join(root, "bin", "maintenance.sh")))
 

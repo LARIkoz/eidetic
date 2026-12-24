@@ -53,7 +53,7 @@ import time
 import urllib.error
 import urllib.request
 
-from maintenance_hooks import capture_choice
+from maintenance_hooks import capture_choice, local_capture
 
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
@@ -102,13 +102,18 @@ def load_settings(root):
             configured = json.load(f).get("env", {})
     except (OSError, ValueError, AttributeError):
         configured = {}
+    def empty():   # is no choice, as in the hook
+        return not os.environ.get("EIDETIC_SIGNALS", "").strip()
+    if empty():
+        os.environ.pop("EIDETIC_SIGNALS", None)
     if isinstance(configured, dict):
         for key, setting in configured.items():
             if re.fullmatch(r"EIDETIC_[A-Z0-9_]+", key) and isinstance(setting, (str, int, float)):
                 os.environ.setdefault(key, str(setting))
-    if not os.environ.get("EIDETIC_SIGNALS", "").strip():
-        os.environ.pop("EIDETIC_SIGNALS", None)   # empty is no choice, as in the hook
+    unset = empty()
     load_local_env(str(root))
+    if unset:
+        os.environ.pop("EIDETIC_SIGNALS", None)   # capture_on() reads local.env each time
 
 
 def number(name, default):
@@ -497,12 +502,13 @@ def read_offset(path):
         return None
 
 
-def capture_on():
-    return capture_choice(os.environ.get("EIDETIC_SIGNALS")) is True
+def capture_on(root):
+    """Asked before every request, so `capture off` also ends a round under way."""
+    return capture_choice(os.environ.get("EIDETIC_SIGNALS") or local_capture(root)) is True
 
 
 def switched_off(root):
-    return not capture_on() or (root / ".signals-off").exists() or (root / ".maintenance-off").exists()
+    return not capture_on(root) or (root / ".signals-off").exists() or (root / ".maintenance-off").exists()
 
 
 def read_conversation(transcript, project, base, end):

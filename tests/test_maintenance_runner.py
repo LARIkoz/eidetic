@@ -686,7 +686,29 @@ class SignalsTest(Base):
         self.assertTrue((self.queue / "three.jsonl.mark").exists())
         with mock.patch.dict(os.environ, EIDETIC_SIGNALS=" "):
             runner.load_settings(self.root)
-            self.assertTrue(runner.capture_on())
+            self.assertTrue(runner.capture_on(self.root))
+
+    def test_capture_off_ends_a_round_under_way(self):
+        del os.environ["EIDETIC_SIGNALS"]
+        os.environ["EIDETIC_M3_DRIVER"] = "on"
+        (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\n")
+        runner.load_settings(self.root)
+        for name in ("one", "two"):
+            self.answer(name, age=9000)
+            (self.home / (name + ".jsonl")).write_text("x" * 4000)
+        asked = []
+
+        def extract(transcript, project, start, following):
+            asked.append(transcript)
+            following.write_text("2000")
+            runner.choose_capture(self.root, "off")
+            return 0
+        with mock.patch.object(runner, "extract", extract), \
+                mock.patch.object(runner, "mine_conversation", lambda *a: asked.append("m3") or 0):
+            runner.run_signals(self.root)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(len(list(self.queue.glob("*.m*"))), 2)   # both wait, none failed
+        self.assertNotIn("failed", "".join(p.read_text() for p in self.queue.glob("*.m*")))
 
     def test_capture_command_sets_one_line(self):
         del os.environ["EIDETIC_SIGNALS"]
@@ -708,6 +730,10 @@ class SignalsTest(Base):
         (self.root / ".signals-off").unlink()
         self.assertEqual(switch("off"), (0, "off"))
         self.assertEqual(switch(), (0, "off"))
+        settings = self.home / ".claude/settings.json"
+        settings.write_text('{"env": {"EIDETIC_SIGNALS": "on"}}')
+        os.environ["EIDETIC_SIGNALS"] = " "                 # hides nothing: a scheduler has no such value
+        self.assertEqual(switch("off"), (1, "on"))
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)
