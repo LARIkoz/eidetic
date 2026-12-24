@@ -2,7 +2,7 @@
 
 # Eidetic: память Claude Code между сессиями и проектами
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.14.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.15.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Каждая сессия Claude Code начинается с пустого контекста. Eidetic добавляет к Claude Code долговременную память: берёт
 заметки, которые тот и так пишет о ваших проектах, и в начале каждой сессии показывает Claude ваши правила и самое
@@ -219,7 +219,7 @@ bash ~/.claude/memory-system/bin/maintenance.sh capture on     # or: capture off
 ## Что меняется на компьютере и какие данные с него уходят?
 
 - `~/.claude/memory-system/`: сама программа, её индекс и логи
-- `~/.claude/settings.json`: записи для четырёх хуков; рядом лежит копия, сделанная перед последним запуском установщика
+- `~/.claude/settings.json`: записи для четырёх хуков; рядом лежит копия, сделанная перед первой установкой
 - `~/.claude/hooks/`: четыре скрипта. Если у вас уже есть скрипт с таким именем или вы изменили один из наших, установщик остановится и ничего не изменит
 - `~/.claude/rules/memory-context.md`: готовый контекст, который загружает Claude Code
 - `~/.claude/skills/`: скиллы `memory-recall` и `eidetic-base`

@@ -2,12 +2,13 @@
 
 All notable changes to Eidetic are documented here.
 
-## vNEXT (unreleased — version assigned at the release gate)
+## v5.15.0 (2026-12-24)
 
 - *Vectors from another machine (off by default).* On a computer that is never calm enough for the embedding model,
   `EIDETIC_VECTOR_COMMAND` in `local.env` names a command that computes the vectors elsewhere, for example over ssh:
   `bin/vector_remote.py` sends the new texts, `bin/embed_worker.py` answers from memory and keeps nothing. Every
-  request also asks for three known texts; unless their vectors come back the same, nothing is stored. A refusal is
+  request also asks for three known texts; unless their vectors come back the same, nothing is stored
+  (only an empty store starts without this check). A refusal is
   tried again after 10 minutes. The model on this machine takes over only after a day without an answer.
   `maintenance.sh status` names the last way used and since when the other machine refuses. `doctor.sh` checks the
   search over the other machine as well and loads no model here.
@@ -33,18 +34,20 @@ All notable changes to Eidetic are documented here.
 - *Fix: an index built through the engine API with `mlx` was never searched.* `Index.stamp()` now records the engine.
 - The messages of the topic bases name `eidetic-base`, the command that exists. The experimental route to a model of your
   own has neutral setting names (`EIDETIC_LOCAL_URL`, `EIDETIC_LOCAL_TOKEN`, the choice `local`); the earlier ones go on
-  working. It now needs `EIDETIC_SHARED_ROOT`, which had a private folder as its default.
+  working. It now needs `EIDETIC_SHARED_ROOT`, which had a fixed default.
 - *Fix: the installer never touches what is yours.* A script of yours that has the name of one of Eidetic's hooks stops
   `install.sh` and `update.sh` before anything is changed; it used to be replaced. What counts is the content: only a
   file that is exactly a version Eidetic has shipped (`bin/our_files.py`) is replaced, so one of ours that you changed
-  stops them too. A skill or a `memory-context.md` that is not from Eidetic is copied to `<name>.before-eidetic` first. A longer hook command of yours that
-  also starts one of Eidetic's scripts stays as it is, and so do `EIDETIC_` settings in front of a command. The copy of `settings.json` from before the first install is
-  no longer overwritten by the second one.
+  stops them too. A skill or a `memory-context.md` that is not from Eidetic is copied to `<name>.before-eidetic` first. A
+  longer hook command of yours that also starts one of Eidetic's scripts stays as it is, and so do `EIDETIC_` settings in
+  front of a command. The copy of `settings.json` from before the first install is no longer overwritten by the second
+  one. The update to this version is still done by the earlier `update.sh`: it replaces a script of that name, and this
+  version then keeps yours as `<name>.sh.pre-update.before-eidetic` and says so.
 - *Fix: `rollback.sh` leaves cleanly.* It takes only the entries of Eidetic out of `settings.json` and keeps every other
   change, whether or not a copy from before the install exists. It deletes a script only if its content is a version
-  Eidetic has shipped; every other one stays with its entry, and the output names it. Until now it put the copy back, which after a second
-  install held the hooks of Eidetic itself while their scripts were gone. A settings file it cannot read stops it
-  before anything is changed.
+  Eidetic has shipped; every other one stays with its entry, and the output names it. Until now it put
+  the copy back, which after a second install held the hooks of Eidetic itself while their scripts were gone. A settings
+  file it cannot read stops it before anything is changed.
 - *Fix: search by words always answers.* Right after heavy work (a first index with vectors, for example) a search could
   end with "work deferred" and no result at all. Now it answers from the text index and says that the search by meaning
   was left out.

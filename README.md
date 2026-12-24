@@ -2,7 +2,7 @@
 
 # Eidetic: Claude Code memory across sessions and projects
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.14.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.15.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Every Claude Code session starts with an empty context. Eidetic gives Claude Code a long-term memory: it takes the notes
 Claude Code already writes about your projects, shows Claude your rules and the notes that matter at the start of each
@@ -217,7 +217,7 @@ The installer expects the folder `~/.claude`. Windows is not supported.
 ## What does it change, and what leaves my computer?
 
 - `~/.claude/memory-system/`: the program, its index and its logs
-- `~/.claude/settings.json`: entries for four hooks; a copy from before the last run of the installer lies beside it
+- `~/.claude/settings.json`: entries for four hooks; a copy from before the first installation lies beside it
 - `~/.claude/hooks/`: four scripts. If you have a script of the same name, or changed one of ours, the installer stops and changes nothing
 - `~/.claude/rules/memory-context.md`: the generated context that Claude Code loads
 - `~/.claude/skills/`: the skills `memory-recall` and `eidetic-base`

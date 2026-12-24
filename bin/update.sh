@@ -165,7 +165,22 @@ with os.fdopen(fd, "w", encoding="utf-8") as f:
 os.replace(tmp, path)
 PYEOF
     fi
-    echo "Skill updated"
+    mkdir -p "$HOME/.claude/skills/eidetic-base"
+    atomic_install "$TMP_DIR/eidetic/skill/eidetic-base/SKILL.md" "$HOME/.claude/skills/eidetic-base/SKILL.md" 644
+    if [ "$MEMORY_SYSTEM" != "$HOME/.claude/memory-system" ]; then
+        python3 - "$HOME/.claude/skills/eidetic-base/SKILL.md" "$MEMORY_SYSTEM" << 'PYEOF'
+import os, pathlib, shlex, sys, tempfile
+
+path = pathlib.Path(sys.argv[1])
+memory_system = sys.argv[2]
+text = path.read_text(encoding="utf-8")
+fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".tmp.")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write(text.replace("~/.claude/memory-system", shlex.quote(memory_system)))
+os.replace(tmp, path)
+PYEOF
+    fi
+    echo "Skills updated"
 fi
 
 echo "Refreshing derived indexes..."

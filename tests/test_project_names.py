@@ -46,7 +46,7 @@ class ProjectNamesTest(unittest.TestCase):
         return self.folder(".claude", "projects", name, "memory")
 
     def test_names_as_claude_code_makes_them(self):
-        self.assertEqual(project_names.folder_name("/Users/me/.orca/my app_v2.1/имя/"), "-Users-me--orca-my-app-v2-1----")
+        self.assertEqual(project_names.folder_name("/Users/me/.tools/my app_v2.1/имя/"), "-Users-me--tools-my-app-v2-1----")
         for cwd in (self.repo, self.sub, self.tree):
             self.assertEqual(project_names.names(cwd)[0], self.main)
         self.assertTrue(self.main.endswith("-my-app-v2"))

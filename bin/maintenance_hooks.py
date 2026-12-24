@@ -235,6 +235,8 @@ def keep(memory_system=""):
             if unproven(path, memory_system)]
     if os.path.isfile(context) and not generated_context(context):
         mine.append(context)
+    # update.sh of earlier versions replaced any script of that name; its copy is lost with the next update
+    mine += [path for path in (base + "hooks/" + name + ".pre-update" for name in SCRIPTS) if unproven(path)]
     for path in mine:
         copy = free_name(path, ".before-eidetic") if os.path.isfile(path) else None
         if copy:

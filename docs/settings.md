@@ -80,12 +80,14 @@ EIDETIC_VECTOR_COMMAND=ssh -o BatchMode=yes HOST nice python3 eidetic/bin/embed_
 ```
 
 The texts of new and changed notes go to that computer, and so does the question of a search. Nothing is kept there. Every
-request for notes also asks for three known texts; unless their vectors come back the same, nothing is stored.
+request for notes also asks for three known texts; unless their vectors come back the same, nothing is stored. Only an
+empty store starts without this check.
 
 - New notes are sent every three hours. If the other computer is busy, Eidetic asks again after ten minutes.
 - A search waits five seconds for the vector of its question. Without an answer it returns keyword results and says so. It
   never loads the model here.
-- The model here computes vectors only after a whole day without an answer.
+- In the background, the model here takes over only after a whole day without an answer, or when the experimental semantic
+  checks need it. `install.sh` and `index.sh --full` still compute here.
 - `maintenance.sh status` shows which computer did the last run, since when the other one refuses, and how many questions
   it answered in the last 24 hours.
 
@@ -222,6 +224,7 @@ These files stay on your computer:
 | `db/inject_log.jsonl`              | size of the context of each session, names of the notes and of the project folder          | `EIDETIC_VALUE_TELEMETRY=off`                                  |
 | `db/sessions.db`                   | the sessions per project, with the folder                                                  |                                                                |
 | `events/lifecycle/`                | that a file was edited or a command ran, its kind and result; no commands, paths or output | remove the `lifecycle-signals.sh` entries from `settings.json` |
+| `events/question-vectors.log`      | time, seconds and result of each question to the other computer, never its text            |                                                                |
 | `log.md`                           | notes added by `remember.py` or by capture, and updates of Eidetic                         |                                                                |
 
 `python3 ~/.claude/memory-system/bin/usage_stats.py --top 20` shows which notes are found most and which never.
@@ -248,19 +251,19 @@ rmdir ~/.claude/skills/memory-recall ~/.claude/skills/eidetic-base
 ```
 
 `rollback.sh` stops the background process and takes Eidetic's own entries, hook scripts and summary out. A longer command of
-yours that also starts one of these scripts stays, and so does that script. A script or summary that is not exactly a version
-Eidetic has shipped, because it is yours or you changed it, stays too, with its entry. The program names all of these. All
-other settings stay as they are. Use the version from 5.15.0 on: before that, `rollback.sh` put back an old copy of `settings.json`. To get the
-newer one, run `update.sh` first.
+yours that also starts one of these scripts stays, and so does that script. A script that is not exactly a version Eidetic
+has shipped, because it is yours or you changed it, stays too, with its entry. The program names all of these. All other
+settings stay as they are. Use the version from 5.15.0 on: before that, `rollback.sh` put back an old copy of
+`settings.json`. To get the newer one, run `update.sh` first.
 
 Your notes in `~/.claude/projects/` stay. So do two copies of your settings, which you can delete once Claude Code starts
 as usual: `~/.claude/settings.json.before-rollback` and `~/.claude/settings.json.pre-memory-system`. The last summary is kept
-as `~/.claude/rules/memory-context.md.before-rollback`, which Claude Code does not load. The folder `~/.claude/memory-system/` stays too, because `memory/` and
-`signals/` inside it can hold notes that belong to no project. Look into them, then delete the folder. If you used
-semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
+as `~/.claude/rules/memory-context.md.before-rollback`, which Claude Code does not load; a file of that name that Eidetic
+did not generate stays where it is. The folder `~/.claude/memory-system/` stays too, because `memory/` and `signals/`
+inside it can hold notes that belong to no project. Look into them, then delete the folder. If you used semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
 
-Versions before 5.15.0 copied every script in `~/.claude/hooks/` to a file ending in `.bak` before each installation. Delete
-these copies when you do not need them. If an installation wrote over a skill or a summary that was not from Eidetic, the
+Versions before 5.15.0 copied every script in `~/.claude/hooks/` to a file ending in `.bak` before each installation, and
+`update.sh` keeps the previous scripts as `*.sh.pre-update`. Delete these copies when you do not need them. If an installation wrote over a skill or a summary that was not from Eidetic, the
 earlier file is beside it, ending in `.before-eidetic`. If you installed with `EIDETIC_SETUP_CRON=1`, also remove the line with
 `export-vault.sh` with `crontab -e`.
 

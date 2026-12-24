@@ -194,6 +194,12 @@ class RollbackTest(unittest.TestCase):
         self.assertEqual(skill.with_name("SKILL.md.before-eidetic").read_text(), "my own skill")
         self.assertEqual(context.with_name("memory-context.md.before-eidetic").read_text(), "my own rules")
         self.assertEqual([p.name for p in base.parent.iterdir()], ["SKILL.md"])
+        earlier = self.claude / "hooks/session-signals.sh.pre-update"   # what update.sh of 5.14 leaves of a user's script
+        earlier.write_text("echo mine\n")
+        shutil.copy(REPO / "hooks/lifecycle-signals.sh", self.claude / "hooks/lifecycle-signals.sh.pre-update")
+        self.assertIn(earlier.name, self.tool("keep").stdout)
+        self.assertEqual(earlier.with_name(earlier.name + ".before-eidetic").read_text(), "echo mine\n")
+        self.assertFalse((self.claude / "hooks/lifecycle-signals.sh.pre-update.before-eidetic").exists())
         for text in ("later", "later", "my own skill"):
             skill.write_text(text)
             self.assertEqual(self.tool("keep").returncode, 0)
