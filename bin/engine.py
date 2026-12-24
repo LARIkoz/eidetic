@@ -303,13 +303,14 @@ class Index:
         self._conn.commit()
 
     # reads -----------------------------------------------------------
-    def search(self, query, limit=5):
+    def search(self, query, limit=5, blob=None):
         """Drift-guarded cosine search. SOFT: on a missing model or a
         model/dim/hash/fastembed drift vs the stamps, returns [] and prints one
         stderr line. Hit dicts: {score, chunk_id, path, name, section_heading,
-        content_hash}."""
+        content_hash}. `blob`: the query's vector when somebody else computed it."""
         try:
-            hits = _embed().search(self.path, query, limit=limit)
+            given = {} if blob is None else {"blob": blob}
+            hits = _embed().search(self.path, query, limit=limit, **given)
         except Exception as exc:
             print(
                 f"eidetic-engine: vector search unavailable "

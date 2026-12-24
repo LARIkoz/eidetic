@@ -1,9 +1,11 @@
 """Vectors from another machine: nothing wrong is stored, and the model here stays the spare way."""
 
 import base64
+import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -153,14 +155,17 @@ class RemoteTest(unittest.TestCase):
 
 
 class WorkerTest(unittest.TestCase):
-    def ask(self, busy="", geometry=None, seconds=60, kind="passage", loses=0):
+    def ask(self, busy="", geometry=None, seconds=60, kind="passage", loses=0, pressure=(1, 50, 99)):
         program = ("import sys; sys.path.insert(0, {bin!r})\n"
                    "import embed, maintenance_runner, model_run, embed_worker\n"
                    "maintenance_runner.busy_reason = lambda model=False: {busy!r}\n"
+                   "maintenance_runner.pressure = lambda: {pressure!r}\n"
+                   "embed_worker.QUESTION_WAIT = 0.2\n"
                    "model_run.memory_critical = lambda: False\n"
                    "def fake(texts):\n    print('noise'); return [t.encode() for t in texts][{loses}:]\n"
                    "embed.embed_texts = fake\nembed.embed_query_texts = lambda t: [b'q' for _ in t]\n"
-                   "sys.exit(embed_worker.main())\n").format(bin=str(REPO / "bin"), busy=busy, loses=loses)
+                   "sys.exit(embed_worker.main())\n").format(bin=str(REPO / "bin"), busy=busy, loses=loses,
+                                                                      pressure=pressure)
         request = {"geometry": geometry or embed.geometry(), "seconds": seconds, "kind": kind,
                    "texts": list("abcdefghij")}
         return subprocess.run([sys.executable, "-c", program], input=json.dumps(request), text=True,
@@ -174,6 +179,19 @@ class WorkerTest(unittest.TestCase):
         query = json.loads(self.ask(kind="query").stdout)
         self.assertEqual({base64.b64decode(v) for _, v in query["vectors"]}, {b"q"})
 
+    def test_a_question_is_refused_only_for_memory_or_other_questions(self):
+        self.assertEqual(self.ask(kind="query", busy="load 9 per core").returncode, 0)
+        for pressure in ((4, 50, 1), (2, 5, 1)):
+            short = self.ask(kind="query", pressure=pressure)
+            self.assertEqual(short.returncode, 75)
+            self.assertIn("eidetic: busy, short of memory", short.stderr)
+        with open(os.path.join(tempfile.gettempdir(), "eidetic-question-{}.lock".format(os.getuid())), "a") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            waited = self.ask(kind="query")
+            self.assertEqual(waited.returncode, 75)
+            self.assertIn("other questions first", waited.stderr)
+            self.assertEqual(self.ask().returncode, 0)      # texts of notes do not wait for it
+
     def test_a_lost_text_is_no_answer(self):
         lost = self.ask(loses=1)
         self.assertEqual((lost.returncode, lost.stdout), (1, ""))
@@ -186,6 +204,96 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual((busy.returncode, busy.stdout), (75, ""))
         self.assertIn("eidetic: busy, load 9 per core", busy.stderr)
         self.assertEqual(self.ask(geometry={"model": "x"}).returncode, 78)
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
+class QuestionTest(unittest.TestCase):
+    """A whole search in its own process; the other machine is a small program."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="eidetic-question-")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.root = self.home / ".claude/memory-system"
+        shutil.copytree(REPO / "bin", self.root / "bin")
+        (self.root / "docs").mkdir()
+        (self.root / ".eidetic-base.json").write_text(json.dumps({"corpus_dirs": ["docs"]}))
+        for name in ("zebra", "lizard"):
+            (self.root / "docs" / (name + ".md")).write_text(
+                "---\nname: {0}\ndescription: {0}\ntype: reference\n---\n\nThe {0} text.\n".format(name))
+        # a model here would leave this trace, an answer of the other machine that one
+        (self.root / "bin/embed.py").write_text((REPO / "bin/embed.py").read_text().replace(
+            "def _embed_prefixed(texts):", "def _embed_prefixed(texts):\n    open({!r}, 'w').close()\n    return []\n\n"
+            "def _unused(texts):".format(str(self.home / "model-here"))))
+        self.answer("json.dump({{'geometry': r['geometry'], 'vectors': [[text_key(t), base64.b64encode("
+                    "np.eye(1, {}, dtype=np.float32).tobytes()).decode()] for t in r['texts']]}}, sys.stdout)".format(
+                        embed.VECTOR_DIM))
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
+        self.env.update(HOME=str(self.home), EIDETIC_USAGE_LOG="off", EIDETIC_NO_MLX_REEXEC="1")
+        (self.root / ".resource-budget.json").write_text('{"enabled": false}')
+        db = self.root / "db/index.db"
+        subprocess.run([sys.executable, str(self.root / "bin/index_impl.py"), "--lexical-only", str(db)],
+                       env=self.env, check=True, capture_output=True, timeout=60)
+        rows = sqlite3.connect(db).execute("SELECT id, path, name, description, content, section_heading, mtime "
+                                           "FROM memory_chunks WHERE name = 'zebra'").fetchall()
+        vectors = embed.init_vector_db(str(self.root / "db/vectors.db"))
+        for cid, path, name, desc, content, heading, mtime in rows:
+            vectors.execute("INSERT INTO vectors (chunk_id, path, name, section_heading, content_hash, embedding, mtime)"
+                            " VALUES (?,?,?,?,?,?,?)", (cid, path, name, heading or "",
+                            embed.content_hash(name, desc, content, heading),
+                            np.eye(1, embed.VECTOR_DIM, dtype=np.float32).tobytes(), mtime))
+        embed._stamp_geometry(vectors)
+        vectors.commit()
+        vectors.close()
+        (self.root / "local.env").write_text("EIDETIC_VECTOR_COMMAND={} {}\n".format(sys.executable, self.home / "other.py"))
+
+    def answer(self, code):
+        (self.home / "other.py").write_text(
+            "import base64, json, sys, time\nimport numpy as np\nsys.path.insert(0, {!r})\n"
+            "from embed_worker import text_key\nr = json.load(sys.stdin)\n{}\n".format(str(REPO / "bin"), code))
+
+    def search(self, question):
+        done = subprocess.run([sys.executable, str(self.root / "bin/search_impl.py"), str(self.root / "db/index.db"),
+                               question, "--json-object"], env=self.env, capture_output=True, text=True, timeout=40)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse((self.home / "model-here").exists(), "the model was asked for here")
+        payload = json.loads(done.stdout)
+        return [r["name"] for r in payload["results"]], payload["degraded_reason"]
+
+    def test_the_other_machine_answers(self):
+        self.assertEqual(self.search("полосатая лошадь"), (["zebra"], ""))
+        log = (self.root / "events/question-vectors.log").read_text()
+        self.assertRegex(log, r"^\S+Z \d+\.\d answered\n$")
+
+    def test_no_answer_means_words_only_and_says_so(self):
+        for code, why in (("print('eidetic: busy, short of memory', file=sys.stderr); sys.exit(75)", "short of memory"),
+                          ("time.sleep(60)", "no answer in time"), ("sys.exit(255)", "not reachable"),
+                          ("print('?')", "not readable")):
+            self.answer(code)
+            begin = time.time()
+            names, reason = self.search("полосатая lizard")
+            self.assertLess(time.time() - begin, 20)
+            self.assertEqual(names, ["lizard"], why)
+            self.assertIn(why, reason)
+            self.assertIn("ask again", reason)
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            asked, refused = runner.questions(self.root, time.time())
+            line = runner.status(self.root)[0]
+        self.assertEqual((asked, sum(refused.values())), (4, 4))
+        self.assertIn("questions in 24 h: 4 asked, 0 answered by the other machine, 4 refused (", line)
+
+    def test_many_refusals_are_a_concern(self):
+        now = time.time()
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 90000))
+        (self.root / "events").mkdir(exist_ok=True)
+        log = self.root / "events/question-vectors.log"
+        for bad, warned in ((1, False), (2, True)):
+            log.write_text((old + " 5.0 no answer in time\n") * 9 + (stamp + " 1.0 answered\n") * (20 - bad)
+                           + (stamp + " 5.0 no answer in time\n") * bad)
+            with mock.patch.dict(os.environ, self.env, clear=True):
+                said = [text for level, text in runner.concerns(self.root, now) if "searches" in text]
+            self.assertEqual(bool(said), warned, said)
 
 
 class ScheduleTest(unittest.TestCase):

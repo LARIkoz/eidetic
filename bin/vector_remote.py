@@ -10,6 +10,10 @@ Every request carries three texts whose vector is known (all there are in a smal
 store). Unless the other machine gives the same vector for them, nothing is written.
 Only an empty store starts without this proof.
 
+A search asks for the vector of its question the same way (question()). It waits five
+seconds and then answers by words only; the model never starts here for it. One line
+per question goes to events/question-vectors.log: time, seconds, result, never the text.
+
 Usage: vector_remote.py <index.db> <vectors.db> [seconds]
 """
 
@@ -21,6 +25,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 
 BIN = os.path.dirname(os.path.abspath(__file__))
 if BIN not in sys.path:
@@ -29,6 +34,8 @@ MOST = 400            # texts of one request; the rest goes with the next one
 KNOWN = 3
 SAME = 0.9999         # cosine; two machines differ in the last digits only
 UNAVAILABLE = 75
+QUESTION_SECONDS = 5
+QUESTION_LOG = "question-vectors.log"
 
 from embed_worker import REFUSAL, text_key
 
@@ -57,12 +64,12 @@ def refusal(done):
     return "exit {} on the other machine".format(done.returncode)
 
 
-def ask(command, geometry, texts, seconds, kind="passage"):
+def ask(command, geometry, texts, seconds, kind="passage", patience=60):
     """(exit code, reason, vectors of the first texts in their order)"""
     request = json.dumps({"geometry": geometry, "seconds": seconds, "kind": kind, "texts": texts})
     try:
         done = subprocess.run(shlex.split(command), input=request, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=seconds + 60,
+                              encoding="utf-8", errors="replace", timeout=seconds + patience,
                               # survives exec: ends the command also when this process is killed
                               preexec_fn=lambda: signal.alarm(int(seconds) + 90))
     except subprocess.TimeoutExpired:
@@ -97,6 +104,23 @@ def wrong(vectors, known, dim):
         if a.shape != b.shape or not float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))) >= SAME:
             return "the other machine gives different vectors for known texts"
     return ""
+
+
+def question(command, text, embed, root):
+    """(vector, "") for the question of a search, or (None, why there is none)."""
+    begin = time.monotonic()
+    code, reason, vectors = ask(command, embed.geometry(), [text], QUESTION_SECONDS, kind="query", patience=0)
+    if not code:
+        reason = wrong(vectors, [], embed.VECTOR_DIM) if len(vectors) == 1 else "no vector came back"
+    try:
+        log = os.path.join(str(root), "events", QUESTION_LOG)
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("{} {:.1f} {}\n".format(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                            time.monotonic() - begin, reason or "answered"))
+    except OSError:
+        pass   # a count must not cost an answer
+    return (None, reason) if reason else (vectors[0], "")
 
 
 def main(argv):

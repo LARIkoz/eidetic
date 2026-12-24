@@ -1050,7 +1050,23 @@ def _enriched_results(db_path, query, limit, type_filter):
     return _run_query(db_path, query, limit, type_filter)
 
 
+NOT_BY_MEANING = "search by meaning was not available ({}); this is by words only, ask again shortly or in English"
+_elsewhere = ""        # EIDETIC_VECTOR_COMMAND in the enrichment worker: the model must not load here
+_no_question = []      # why the other machine gave no vector for a question
 _compute_busy = False  # set at start when the shared CPU debt outlasts the wait
+
+
+def _vector_command():
+    """EIDETIC_VECTOR_COMMAND from where the maintenance runner reads it; no other
+    setting may change what a search does."""
+    import maintenance_runner
+    before = dict(os.environ)
+    try:
+        maintenance_runner.load_settings(maintenance_runner.memory_root())
+        return maintenance_runner.remote_command()
+    finally:
+        os.environ.clear()
+        os.environ.update(before)
 
 
 def _bounded_results(db_path, query, limit, type_filter):
@@ -1073,6 +1089,8 @@ def _bounded_results(db_path, query, limit, type_filter):
     if result.returncode == 0 and not result.timed_out:
         try:
             payload = json.loads(result.stdout)
+            if isinstance(payload, dict):
+                return payload["results"], NOT_BY_MEANING.format(payload["no_question"])
             if isinstance(payload, list):
                 return payload, ""
         except ValueError:
@@ -1130,12 +1148,21 @@ def _vector_search(vector_db, index_conn, query, limit, type_filter, drift_data=
             raise ImportError(f"cannot load {engine_path}")
         engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(engine)
+        given = {}
+        if _elsewhere:
+            import maintenance_runner
+            import vector_remote
+            given["blob"], reason = vector_remote.question(
+                _elsewhere, query, engine._embed(), maintenance_runner.memory_root())
+            if reason:
+                _no_question.append(reason)
+                return []
         index = engine.open_index(vector_db)
         try:
             vec_results = [
                 (h["score"], h["chunk_id"], h["path"], h["name"],
                  h["section_heading"], h["content_hash"])
-                for h in index.search(query, limit=limit * 2)
+                for h in index.search(query, limit=limit * 2, **given)
             ]
         finally:
             index.close()
@@ -1354,7 +1381,10 @@ if __name__ == "__main__":
             # Keep model-library diagnostics away from the JSON protocol.
             from contextlib import redirect_stdout
             with redirect_stdout(sys.stderr):
+                _elsewhere = _vector_command()
                 results = _enriched_results(*request)
+            if _no_question:
+                results = {"results": results, "no_question": _no_question[0]}
             if deferred_count():
                 sys.exit(75)
             print(json.dumps(results, ensure_ascii=False))

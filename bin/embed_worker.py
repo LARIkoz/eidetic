@@ -7,7 +7,9 @@ the process ends. Refuses (exit 75) while this machine is short of memory or bus
 
 Needs this folder and an embedding engine on the machine; no Eidetic install.
 The limits are those of the maintenance runner (EIDETIC_VECTOR_MIN_FREE_PCT,
-EIDETIC_MAX_LOAD_PER_CORE), set in the environment of the command.
+EIDETIC_MAX_LOAD_PER_CORE), set in the environment of the command. A question of a
+search ("kind": "query") is a second of work: only a real shortage of memory refuses
+it (EIDETIC_QUESTION_MIN_FREE_PCT, 10), and one at a time is answered.
 
 Request:  {"geometry": {...}, "seconds": 120, "kind": "passage" or "query", "texts": ["...", ...]}
 Answer:   {"geometry": {...}, "vectors": [["<text_key>", "<base64 float32>"], ...]}
@@ -16,6 +18,7 @@ A refusal is one line on stderr that starts with REFUSAL and holds no text.
 """
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -30,11 +33,31 @@ if BIN not in sys.path:
 BATCH = 8
 LONGEST = 600
 REFUSAL = "eidetic: "
+QUESTION_WAIT = 4
 
 
 def text_key(text):
     """Tells the caller which of its texts a vector belongs to."""
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def question_reason():
+    """Why a question cannot be answered now. Its turn lasts until this process ends."""
+    from maintenance_runner import number, pressure
+    level, free, _ = pressure()
+    if level >= 4 or free < number("EIDETIC_QUESTION_MIN_FREE_PCT", 10):
+        return "short of memory, {:.0f}% free".format(free)
+    turn = os.open(os.path.join(tempfile.gettempdir(), "eidetic-question-{}.lock".format(os.getuid())),
+                   os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    end = time.monotonic() + QUESTION_WAIT
+    while True:
+        try:
+            fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return ""
+        except BlockingIOError:
+            if time.monotonic() >= end:
+                return "other questions first"
+            time.sleep(0.05)
 
 
 def main():
@@ -49,7 +72,8 @@ def main():
 
     from maintenance_runner import busy_reason
     from model_run import memory_critical
-    reason = busy_reason(model=True)
+    question = request.get("kind") == "query"
+    reason = question_reason() if question else busy_reason(model=True)
     if reason:
         print(REFUSAL + "busy, " + reason, file=sys.stderr)
         return 75
@@ -59,7 +83,7 @@ def main():
     if request["geometry"] != geometry:
         print(REFUSAL + "another embedder there", file=sys.stderr)
         return 78
-    encode = embed.embed_query_texts if request.get("kind") == "query" else embed.embed_texts
+    encode = embed.embed_query_texts if question else embed.embed_texts
     texts, vectors = request["texts"], []
     for start in range(0, len(texts), BATCH):
         if start and (time.monotonic() >= end or memory_critical()):

@@ -814,6 +814,12 @@ def status(root, now=None):
                           (stored(state.get("remote", {}), "last_ok"), "on the other machine"))
         if when:
             parts.append("last vector run {} ago {}".format(age_text(now - when), where))
+    asked, refused = questions(root, now)
+    if asked:
+        lost = sum(refused.values())
+        parts.append("questions in 24 h: {} asked, {} answered by the other machine, {} refused{}".format(
+            asked, asked - lost, lost, " ({})".format(", ".join(
+                "{} x {}".format(count, why) for why, count in sorted(refused.items()))) if refused else ""))
     vault = state.get("vault", {})
     if stored(vault, "last_ok"):
         parts.append("vault {} old".format(age_text(now - stored(vault, "last_ok"))))
@@ -861,6 +867,25 @@ def last_capture(root, since=0):
     return 0, empty
 
 
+def questions(root, now):
+    """(asked, {why there was no vector: how often}) of the last 24 hours."""
+    asked, refused = 0, {}
+    try:
+        with open(root / "events" / "question-vectors.log", "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 262144))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return 0, {}
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 86400))
+    for line in lines:
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", parts[0]) and parts[0] >= since:
+            asked += 1
+            if parts[2] != "answered":
+                refused[parts[2]] = refused.get(parts[2], 0) + 1
+    return asked, refused
+
+
 def concerns(root, now=None):
     """[(level, a plain sentence)]: what a person should know, also when every part
     does as it was told. "fail" is tried again soon and shown by the doctor only,
@@ -879,6 +904,10 @@ def concerns(root, now=None):
         found.append(("warn", "{} without a vector, and there have been some for {}. Search by words finds them, "
                       "search by meaning does not.".format(
                           "{} texts are".format(gap[1]) if gap else "All texts are", age_text(now - since))))
+    asked, refused = questions(root, now)
+    if asked >= 20 and sum(refused.values()) * 20 > asked:
+        found.append(("warn", "{} of {} searches in the last 24 hours had no search by meaning: the other machine "
+                      "gave no vector for the question.".format(sum(refused.values()), asked)))
     if switched_off(root):
         why = [name for name in (".maintenance-off", ".signals-off") if (root / name).exists()]
         found.append(("note", "Automatic capture is off ({}): conversations give no lessons.".format(

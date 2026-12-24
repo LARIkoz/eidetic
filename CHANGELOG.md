@@ -11,6 +11,9 @@ All notable changes to Eidetic are documented here.
   tried again after 10 minutes. The model on this machine takes over only after a day without an answer.
   `maintenance.sh status` names the last way used and since when the other machine refuses. `doctor.sh` checks the
   search over the other machine as well and loads no model here.
+- *A search asks the other machine too.* With `EIDETIC_VECTOR_COMMAND` the vector of the question comes from there, and
+  the model never starts here for a search. After five seconds without an answer the search is by words only and says
+  so. `maintenance.sh status` counts the questions of the last 24 hours: asked, answered, refused and why.
 - *An honest doctor.* `doctor.sh` says in plain words when the last refresh of the text index failed, when texts have
   waited for a vector for more than a day, and when automatic capture is on but has found nothing for more than a day.
   Capture that is off is a note, not a fault. A session start shows the last two as well.
