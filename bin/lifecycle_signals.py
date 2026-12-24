@@ -625,6 +625,7 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
     newly appended. Other hook entries are preserved.
     """
 
+    from maintenance_hooks import ours_alone
     hooks = settings.setdefault("hooks", {})
     found = False
 
@@ -645,7 +646,7 @@ def ensure_lifecycle_hook(settings: Dict[str, Any], memory_system: str = "") -> 
             new_hooks = []
             for hook in old_hooks:
                 command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
-                if "lifecycle-signals" in command:
+                if ours_alone(command, memory_system) and "lifecycle-signals.sh" in command:
                     found = True
                 else:
                     new_hooks.append(hook)

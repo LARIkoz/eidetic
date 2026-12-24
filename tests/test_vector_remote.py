@@ -282,6 +282,13 @@ class QuestionTest(unittest.TestCase):
         self.assertEqual((asked, sum(refused.values())), (4, 4))
         self.assertIn("questions in 24 h: 4 asked, 0 answered by the other machine, 4 refused (", line)
 
+    def test_no_question_to_a_machine_that_gives_other_vectors(self):
+        (self.root / ".maintenance-state.json").write_text(json.dumps({"remote": {
+            "failures": 1, "error": "exit 1: " + vector_remote.DIFFERENT}}))
+        names, reason = self.search("полосатая lizard")
+        self.assertEqual(names, ["lizard"])
+        self.assertIn("different vectors", reason)
+
     def test_many_refusals_are_a_concern(self):
         now = time.time()
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60))

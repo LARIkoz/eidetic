@@ -57,16 +57,15 @@ command -v python3 >/dev/null || { echo "ERROR: python3 required"; exit 1; }
 command -v sqlite3 >/dev/null || { echo "ERROR: sqlite3 required"; exit 1; }
 [ -d "$HOME/.claude" ] || { echo "ERROR: ~/.claude/ not found. Install Claude Code first."; exit 1; }
 
+python3 "$SCRIPT_DIR/bin/maintenance_hooks.py" check || exit 1
+
 # Backup current state
 echo "1. Creating backup..."
 if [ -f "$SETTINGS" ]; then
-    cp "$SETTINGS" "$SETTINGS.pre-memory-system"
-    echo "   Backed up settings.json"
+    # The first copy stays: a later one would hold our own hooks.
+    [ -e "$SETTINGS.pre-memory-system" ] || cp "$SETTINGS" "$SETTINGS.pre-memory-system"
+    echo "   settings.json as it was before the first install: $SETTINGS.pre-memory-system"
 fi
-for f in "$HOOKS_DIR"/*.sh; do
-    [ -f "$f" ] && cp "$f" "$f.bak"
-done
-echo "   Backed up existing hooks"
 
 # Install memory system
 echo "2. Installing memory system..."
@@ -239,89 +238,8 @@ mkdir -p "$RULES_DIR"
 # Register hooks in settings.json
 echo "5. Registering hooks..."
 if [ -d "$(dirname "$SETTINGS")" ]; then
-    EIDETIC_INSTALL_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 << 'PYEOF'
-import json, os, shlex, sys, tempfile
-
-settings_path = os.path.expanduser("~/.claude/settings.json")
-try:
-    with open(settings_path, encoding="utf-8") as f:
-        settings = json.load(f)
-except FileNotFoundError:
-    settings = {}
-
-hooks = settings.setdefault("hooks", {})
-memory_system = os.environ.get("EIDETIC_INSTALL_MEMORY_SYSTEM", "")
-default_memory_system = os.path.expanduser("~/.claude/memory-system")
-sys.path.insert(0, os.path.join(memory_system or default_memory_system, "bin"))
-from lifecycle_signals import ensure_lifecycle_hook
-from maintenance_hooks import ensure_maintenance_hook
-
-hook_prefix = ""
-if memory_system and os.path.abspath(os.path.expanduser(memory_system)) != os.path.abspath(default_memory_system):
-    hook_prefix = "EIDETIC_MEMORY_SYSTEM={} ".format(shlex.quote(memory_system))
-
-# Add SessionStart hook (after existing ones)
-session_start = hooks.setdefault("SessionStart", [])
-inject_hook = {
-    "hooks": [{
-        "type": "command",
-        "command": hook_prefix + "~/.claude/hooks/smart-memory-inject.sh",
-        "timeout": 60  # seconds (Claude Code hook timeouts are seconds, not ms)
-    }]
-}
-inject_updated = False
-for entry in session_start:
-    for hook in entry.get("hooks", []) if isinstance(entry, dict) else []:
-        if "smart-memory-inject" in str(hook.get("command", "")):
-            hook.update(inject_hook["hooks"][0])
-            inject_updated = True
-if inject_updated:
-    print("   Updated smart-memory-inject in SessionStart")
-elif not any("smart-memory-inject" in str(h) for h in session_start):
-    session_start.append(inject_hook)
-    print("   Added smart-memory-inject to SessionStart")
-else:
-    print("   smart-memory-inject already registered")
-
-# Add Stop hook (async)
-stop = hooks.setdefault("Stop", [])
-signal_entry = {
-    "type": "command",
-    "command": hook_prefix + "~/.claude/hooks/session-signals.sh",
-    "timeout": 300,  # seconds (Claude Code hook timeouts are seconds, not ms)
-    "async": True
-}
-signal_updated = False
-for entry in stop:
-    for hook in entry.get("hooks", []) if isinstance(entry, dict) else []:
-        if "session-signals" in str(hook.get("command", "")):
-            hook.update(signal_entry)
-            signal_updated = True
-if signal_updated:
-    print("   Updated session-signals in Stop")
-elif not any("session-signals" in str(h) for h in stop):
-    if stop and "hooks" in stop[0]:
-        stop[0]["hooks"].append(signal_entry)
-    else:
-        stop.append({"hooks": [signal_entry]})
-    print("   Added session-signals to Stop")
-else:
-    print("   session-signals already registered")
-
-ensure_maintenance_hook(settings, memory_system)
-
-lifecycle_updated = ensure_lifecycle_hook(settings, memory_system)
-if lifecycle_updated:
-    print("   Updated lifecycle-signals in PostToolUse")
-else:
-    print("   Added lifecycle-signals to PostToolUse")
-
-settings_dir = os.path.dirname(settings_path) or "."
-fd, tmp = tempfile.mkstemp(dir=settings_dir, prefix=os.path.basename(settings_path) + ".tmp.")
-with os.fdopen(fd, "w") as f:
-    json.dump(settings, f, indent=2)
-os.replace(tmp, settings_path)
-PYEOF
+    python3 "$MEMORY_SYSTEM/bin/maintenance_hooks.py" register "$MEMORY_SYSTEM"
+    echo "   Hooks are registered; other entries in settings.json stay as they are"
 fi
 
 # One maintenance runner for the machine. Only a hint if it cannot be loaded: the

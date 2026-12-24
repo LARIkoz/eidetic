@@ -21,6 +21,15 @@ All notable changes to Eidetic are documented here.
 - *Query translation: `auto` no longer falls back to the Codex command line.* A Mac whose Apple language pack had gone
   sent every non-English query to an outside service, and mostly got no answer. `cli` still works when named. The doctor
   now says that the pack is missing.
+- *Fix: the notes of the current project were often missing at session start.* The folder of the project was looked up
+  with only "/" replaced, while Claude Code replaces every character that is not a letter or a digit: a path with a
+  dot, an underscore or a space found nothing. A subfolder of a repository and a second git worktree found nothing
+  either; now they get the notes of the repository, as in Claude Code itself. And `app` no longer gets the notes of
+  `app-two`. Automatic capture and `remember.py` file new notes by the same rule (`bin/project_names.py`).
+- *Fix: the installer never touches what is yours.* A script of yours that has the name of one of Eidetic's hooks stops
+  `install.sh` and `update.sh` before anything is changed; it used to be replaced. A longer hook command of yours that
+  also starts one of Eidetic's scripts stays as it is. The copy of `settings.json` from before the first install is
+  no longer overwritten by the second one.
 - *Fix: `rollback.sh` leaves cleanly.* It takes only the entries of Eidetic out of `settings.json` and keeps every other
   change, whether or not a copy from before the install exists. Until now it put the copy back, which after a second
   install held the hooks of Eidetic itself while their scripts were gone. A settings file it cannot read stops it

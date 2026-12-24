@@ -35,6 +35,7 @@ KNOWN = 3
 SAME = 0.9999         # cosine; two machines differ in the last digits only
 UNAVAILABLE = 75
 QUESTION_SECONDS = 5
+DIFFERENT = "the other machine gives different vectors for known texts"
 QUESTION_LOG = "question-vectors.log"
 
 from embed_worker import REFUSAL, text_key
@@ -102,14 +103,18 @@ def wrong(vectors, known, dim):
     for (_, mine), blob in zip(known, vectors):
         a, b = np.frombuffer(mine, dtype=np.float32), np.frombuffer(blob, dtype=np.float32)
         if a.shape != b.shape or not float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))) >= SAME:
-            return "the other machine gives different vectors for known texts"
+            return DIFFERENT
     return ""
 
 
 def question(command, text, embed, root):
     """(vector, "") for the question of a search, or (None, why there is none)."""
+    from maintenance_runner import load_state
     begin = time.monotonic()
-    code, reason, vectors = ask(command, embed.geometry(), [text], QUESTION_SECONDS, kind="query", patience=0)
+    if DIFFERENT in str(load_state(root).get("remote", {}).get("error", "")):
+        code, reason, vectors = 1, DIFFERENT, []   # so its vector of a question fits no better
+    else:
+        code, reason, vectors = ask(command, embed.geometry(), [text], QUESTION_SECONDS, kind="query", patience=0)
     if not code:
         reason = wrong(vectors, [], embed.VECTOR_DIM) if len(vectors) == 1 else "no vector came back"
     try:

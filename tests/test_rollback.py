@@ -11,8 +11,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "bin"))
-from lifecycle_signals import ensure_lifecycle_hook
-from maintenance_hooks import SCRIPTS, ensure_maintenance_hook
+from maintenance_hooks import SCRIPTS
 
 OWN = {"type": "command", "command": "~/bin/my-own.sh"}
 
@@ -28,21 +27,23 @@ class RollbackTest(unittest.TestCase):
         (self.claude / "rules").mkdir()
         (self.claude / "rules" / "memory-context.md").write_text("context")
         for name in SCRIPTS:
-            (self.claude / "hooks" / name).write_text("#!/bin/bash\n")
+            (self.claude / "hooks" / name).write_text("#!/bin/bash\n# Eidetic\n")
         self.settings = self.claude / "settings.json"
 
+    def tool(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
+        return subprocess.run([sys.executable, str(self.root / "bin/maintenance_hooks.py"), *args], text=True,
+                              capture_output=True, env=dict(env, HOME=str(self.home)))
+
     def registered(self, settings, root=""):
-        """The entries as install.sh writes them."""
-        hooks = settings.setdefault("hooks", {})
-        prefix = "EIDETIC_MEMORY_SYSTEM={} ".format(root) if root else ""
-        hooks.setdefault("SessionStart", []).append({"hooks": [
-            {"type": "command", "command": prefix + "~/.claude/hooks/smart-memory-inject.sh", "timeout": 60}]})
-        stop = hooks.setdefault("Stop", [])
-        entry = {"type": "command", "command": prefix + "~/.claude/hooks/session-signals.sh", "async": True}
-        stop[0]["hooks"].append(entry) if stop else stop.append({"hooks": [entry]})
-        ensure_maintenance_hook(settings, root)
-        ensure_lifecycle_hook(settings, root)
-        return settings
+        """The settings after install.sh or update.sh has registered our hooks."""
+        before = self.settings.read_bytes() if self.settings.exists() else None
+        self.settings.write_text(json.dumps(settings))
+        done = self.tool("register", root)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(self.settings.read_text())
+        self.settings.unlink() if before is None else self.settings.write_bytes(before)
+        return result
 
     def rollback(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
@@ -83,7 +84,7 @@ class RollbackTest(unittest.TestCase):
         self.settings.write_text("{broken")
         result = self.rollback()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("NOTHING CHANGED", result.stderr)
+        self.assertIn("NOT DONE", result.stderr)
         self.assertEqual(self.settings.read_text(), "{broken")
         self.assertEqual(self.scripts(), sorted(SCRIPTS))
 
@@ -94,6 +95,59 @@ class RollbackTest(unittest.TestCase):
         result = self.rollback()
         self.assertEqual(json.loads(self.settings.read_text()), own)
         self.assertEqual(self.scripts(), ["session-signals.sh"], result.stdout)
+
+    def test_commands_of_the_user_are_never_touched(self):
+        """Neither by install and update nor by the way back."""
+        for command, script in (
+                ("~/.claude/hooks/session-signals.sh && ~/bin/cleanup.sh", "session-signals.sh"),
+                ("~/.claude/hooks/session-signals.sh\n~/bin/cleanup.sh", "session-signals.sh"),
+                ("~/.claude/hooks/session-signals.sh & ~/bin/cleanup.sh", "session-signals.sh"),
+                ("/bin/bash $HOME/.claude/hooks/semantic-maintenance.sh; ~/bin/cleanup.sh", "semantic-maintenance.sh"),
+                ("cd ~/.claude/hooks && ./session-signals.sh", "session-signals.sh"),
+                ("~/bin/session-signals-of-mine.sh", None)):
+            self.setUp()
+            own = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command, "timeout": 7}]}]}}
+            now = self.registered(json.loads(json.dumps(own)))
+            commands = [h["command"] for e in now["hooks"]["Stop"] for h in e["hooks"]]
+            self.assertIn(command, commands)
+            if script and "hooks/" + script in command:   # it runs once, not twice
+                self.assertEqual(sum(script in c for c in commands), 1, commands)
+            self.settings.write_text(json.dumps(now))
+            result = self.rollback()
+            self.assertEqual(json.loads(self.settings.read_text()), own, command)
+            self.assertEqual(self.scripts(), [script] if script else [], result.stdout)
+
+    def test_registering_twice_changes_nothing(self):
+        once = self.registered({"hooks": {"Stop": [{"hooks": [OWN]}], "PostToolUse": [{"matcher": "X", "hooks": [OWN]}]}})
+        self.assertEqual(self.registered(json.loads(json.dumps(once))), once)
+        text = json.dumps(once)
+        self.assertEqual([text.count(name) for name in SCRIPTS], [1, 1, 1, 3])
+
+    def test_a_script_of_the_user_with_our_name_stops_the_installer(self):
+        self.assertEqual(self.tool("check").returncode, 0)
+        mine = self.claude / "hooks" / "session-signals.sh"
+        mine.write_text("#!/bin/bash\necho mine\n")
+        done = self.tool("check")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("session-signals.sh", done.stderr)
+        shutil.rmtree(self.root)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
+        done = subprocess.run(["bash", str(REPO / "install.sh")], cwd=str(REPO), text=True, capture_output=True,
+                              stdin=subprocess.DEVNULL, env=dict(env, HOME=str(self.home)))
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("Nothing was changed", done.stderr)
+        self.assertEqual(mine.read_text(), "#!/bin/bash\necho mine\n")
+        self.assertFalse(self.root.exists() or self.settings.exists())
+
+    def test_what_an_earlier_version_replaced_comes_back(self):
+        self.settings.write_text("{}")
+        hooks = self.claude / "hooks"
+        (hooks / "session-signals.sh.bak").write_text("echo mine\n")
+        (hooks / "lifecycle-signals.sh.bak").write_text("# Eidetic, older\n")
+        (hooks / "semantic-maintenance.sh").write_text("echo put here later by the user\n")
+        self.assertEqual(self.rollback().returncode, 0)
+        self.assertEqual(self.scripts(), ["lifecycle-signals.sh.bak", "semantic-maintenance.sh", "session-signals.sh"])
+        self.assertEqual((hooks / "session-signals.sh").read_text(), "echo mine\n")
 
     def test_a_linked_settings_file_stays_a_link(self):
         real = self.home / "dotfiles.json"
