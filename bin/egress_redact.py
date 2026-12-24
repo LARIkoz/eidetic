@@ -20,11 +20,14 @@ _PLACEHOLDER = "[REDACTED-{}]"
 _NAMED = (r"(?:(?:api|access|private|signing|encryption)[_-]?key|secret|passphrase|password|passwd|pwd|credential"
           r"|\u043f\u0430\u0440\u043e\u043b\u044c)")
 # These also stand in ordinary text (pass: 19, tokens: 512), so a short bare value stays.
-_MAYBE = r"(?:token|(?<![a-z])pass|\u0442\u043e\u043a\u0435\u043d)"
-_IS = r"\\?[\"']?\]?\s*[:=]{1,2}>?\s*"
+_MAYBE = r"(?:token|pass|\u0442\u043e\u043a\u0435\u043d)"
+# name: value, name = value, name => value, name: str = value; name "value", name("value"), "name", "value" only with quotes
+_IS = (r"(?:\\?[\"']?\]?\s*(?::\s*\w{1,20}\s*=(?!=)|[:=]{1,2}>?)\s*|(?:\(\s*|[ \t]+|\\?[\"']\s*,\s*)(?=[\"'`\u201c\u00ab]))")
 # In quotes: all of it, spaces, short words and escaped quotes too. First a value between \" and \"
-# (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line.
-_QUOTED = (r"(?:\\(?P<q>[\"']).*?(?<!\\)\\(?P=q)|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*")
+# (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line. Backticks, bold and
+# typographic quotes as people write them in a chat; a YAML block with the indented lines below it.
+_QUOTED = (r"(?:[|>][+-]?\d?[ \t]*(?:\n[ \t]+[^\n]*)+|`[^`\n]*`|\*\*[^*\n]+\*\*"
+           r"|[\u201c\u00ab][^\u201d\u00bb\n]*[\u201d\u00bb]|\\(?P<q>[\"']).*?(?<!\\)\\(?P=q)|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*")
 
 # Order matters: whole blocks and credential-bearing URLs first, so a later, looser
 # pattern cannot split them.
@@ -43,6 +46,7 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("SECRET", re.compile(r"(?i)(?P<keep>" + _MAYBE + r"[\w-]{0,40}" + _IS + ")" + _QUOTED + r"|[^\s,;'\"]{6,})")),
     ("SECRET", re.compile(r"(?i)(?P<keep>(?<![\w-])--?[\w-]{0,40}(?:" + _NAMED + r"|token|pass)[\w-]{0,40}[ \t]+)"
                           + _QUOTED + r"|(?!-)[^\s'\"]+)")),
+    ("SECRET", re.compile(r"(?i)(?P<keep><[\w:-]{0,40}(?:" + _NAMED + r"|token|pass)[\w:-]{0,40}>)[^<\n]+")),
     ("EMAIL", re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}\b")),
     ("PHONE", re.compile(r"(?<![\w+])\+\d[\d\s().-]{7,}\d(?!\w)")),
     ("IP", re.compile(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")),

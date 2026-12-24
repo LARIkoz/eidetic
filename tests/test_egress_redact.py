@@ -36,6 +36,9 @@ class RedactTest(unittest.TestCase):
                      "'password' => 'my dog'", "tool --password 'my dog' x", "tool --api-key browndog x",
                      "session_token=dogdogdog", 'user_passwords: "my dog"', "password_confirmation='my dog'",
                      "DB_PASSWORD_PROD=dog", "password=dog", "pwd: dog", '"secret_v2": "dog"', "passwordConfirm: dog,",
+                     'dbPass="my dog"', "userPass: dogdogdog", "password: |\n  my dog\n  brown dog\nnext: 1",
+                     "password: str = 'my dog'", 'login(password("my dog"))', "set password 'my dog'", 'setx("DB_PASSWORD", "my dog")', "password: `my dog`",
+                     "the password: **my dog**", "password = \u201cmy dog\u201d", "<dbPassword>my dog</dbPassword>",
                      "psql --db-password dog -h x", "tool --client-secret='my dog'", "keytool -storepass dogdogdog -v",
                      'tool --db-password "my dog" -v', "tool --auth-token dog"):
             out = egress_redact.redact(text)
