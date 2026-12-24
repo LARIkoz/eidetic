@@ -25,7 +25,11 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_MAX_LOAD_PER_CORE     load average per core allowed, 0 = ignore (4)
   EIDETIC_VECTOR_INTERVAL       least seconds between two model loads (10800)
   EIDETIC_VECTOR_MIN_FREE_PCT   free memory percent needed for the model (40)
-  EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45
+  EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45;
+                                several with commas
+  EIDETIC_VECTOR_COMMAND        gets the vectors from another machine of yours
+                                (vector_remote.py); the model runs here only
+                                after a day without an answer
   EIDETIC_SIGNALS               "on" = read conversations for signals and M3;
                                 off by default; `maintenance.sh capture on|off`
   EIDETIC_SIGNAL_DELAY          seconds a conversation waits; answers in
@@ -59,6 +63,9 @@ BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
 BACKOFF = (300, 900, 3600, 21600)
 LONGEST_STEP = 900
+REMOTE_SECONDS = 120         # the other machine starts no new batch after this
+REMOTE_WAIT = 3600           # longest wait after it was away or busy
+REMOTE_SILENT = 86400        # then the model here may take the waiting texts
 ACCESS_LIMIT = 5
 NOTE = "note: "              # a last line that status should show
 NO_ACCESS = 77                # EX_NOPERM: only a person can change it, so wait longest
@@ -302,29 +309,44 @@ def semantic_queue(root):
         return 0
 
 
-def model_wanted(root):
+def remote_command():
+    return os.environ.get("EIDETIC_VECTOR_COMMAND", "").strip()
+
+
+def model_wanted(root, state):
     from evidence import events_enabled
+    if events_enabled() and semantic_queue(root):
+        return True   # needs the model here; it takes waiting texts along
+    since = stored(state.get("remote", {}), "failing_since")
+    if remote_command() and not (since and time.time() - since >= REMOTE_SILENT):
+        return False
     gap = vector_gap(root)
-    return bool(gap and gap[1]) or bool(events_enabled() and semantic_queue(root))
+    return bool(gap and gap[1])
 
 
 def quiet_now(now):
-    """Inside EIDETIC_VECTOR_QUIET (local time, may pass midnight)."""
-    match = re.fullmatch(r"(\d\d):(\d\d)-(\d\d):(\d\d)",
-                         os.environ.get("EIDETIC_VECTOR_QUIET", "").strip())
-    if not match:
-        return False
-    a, b, c, d = map(int, match.groups())
-    begin, end = a * 60 + b, c * 60 + d
+    """Inside EIDETIC_VECTOR_QUIET (local time, a range may pass midnight)."""
     clock = time.localtime(now)
     minute = clock.tm_hour * 60 + clock.tm_min
-    return begin <= minute < end if begin <= end else minute >= begin or minute < end
+    for part in os.environ.get("EIDETIC_VECTOR_QUIET", "").split(","):
+        match = re.fullmatch(r"(\d\d):(\d\d)-(\d\d):(\d\d)", part.strip())
+        if match:
+            a, b, c, d = map(int, match.groups())
+            begin, end = a * 60 + b, c * 60 + d
+            if begin <= minute < end if begin <= end else minute >= begin or minute < end:
+                return True
+    return False
 
 
 def run_model(root):
     return run_command([sys.executable, str(BIN / "model_run.py"), str(root / "db" / "index.db"),
                         str(root / "db" / "vectors.db"), str(MODEL_SECONDS)], LONGEST_STEP // 2,
                        dict(WAITS, EIDETIC_COMPUTE_BURST="1"))
+
+
+def run_remote(root):
+    return run_command([sys.executable, str(BIN / "vector_remote.py"), str(root / "db" / "index.db"),
+                        str(root / "db" / "vectors.db"), str(REMOTE_SECONDS)], REMOTE_SECONDS + 120, WAITS)
 
 
 def run_drift(root):
@@ -367,12 +389,14 @@ def run_vault(target):
                         "--no-polish", "--no-synthesize"], LONGEST_STEP)
 
 
-def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE):
+def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE, most_wait=BACKOFF[-1]):
     """Book the try as failed first, so a killed run also waits before the next."""
     record = state.setdefault(name, {})
     started = time.time()
     failures = int(stored(record, "failures")) + 1
-    wait = max(least_wait, BACKOFF[min(failures, len(BACKOFF)) - 1])
+    wait = min(most_wait, max(least_wait, BACKOFF[min(failures, len(BACKOFF)) - 1]))
+    if not stored(record, "failing_since"):
+        record["failing_since"] = started
     record.update(failures=failures, last_try=started, error="interrupted",
                   next_try=started + LONGEST_STEP + wait)
     record.pop("waiting", None)
@@ -383,7 +407,7 @@ def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE
         code, line = 1, "{}: {}".format(type(exc).__name__, exc)[:160]
     if code == 0:
         record.update(failures=0, next_try=0, error="", covers=started, last_ok=time.time(),
-                      note=line[len(NOTE):] if line.startswith(NOTE) else "")
+                      note=line[len(NOTE):] if line.startswith(NOTE) else "", failing_since=0)
         record.update(on_success or {})
     else:
         if code == NO_ACCESS:
@@ -400,6 +424,12 @@ def calm(root, state, name, reason=None, file=STATE):
         record["waiting"] = reason
         save_state(root, state, file)
     return not reason
+
+
+def forget_vector_error(root):
+    old_error = root / "embed-last.log"   # doctor.sh reports what it holds
+    if old_error.exists():
+        old_error.write_text("")
 
 
 def run_all(root):
@@ -434,16 +464,22 @@ def run_all(root):
         if changed and calm(root, state, "vault"):
             attempt(root, state, "vault", lambda: run_vault(target), {"signature": signature})
 
+    # Another machine does the work, so nothing here has to be calm.
+    if (remote_command() and ready("remote") and older_than(
+            state.get("remote", {}), "last_ok", number("EIDETIC_VECTOR_INTERVAL", 10800), time.time())):
+        gap = vector_gap(root)
+        if gap and gap[1]:
+            if attempt(root, state, "remote", lambda: run_remote(root), most_wait=REMOTE_WAIT):
+                forget_vector_error(root)
+
     # Counted from the last try, not the last success: a run that fails or is
     # killed has loaded the model too.
     if (ready("model") and older_than(state.get("model", {}), "last_try",
                                       number("EIDETIC_VECTOR_INTERVAL", 10800), time.time())
-            and not quiet_now(time.time()) and model_wanted(root)
+            and not quiet_now(time.time()) and model_wanted(root, state)
             and calm(root, state, "model", busy_reason(model=True))):
         if attempt(root, state, "model", lambda: run_model(root)):
-            old_error = root / "embed-last.log"   # doctor.sh reports what it holds
-            if old_error.exists():
-                old_error.write_text("")
+            forget_vector_error(root)
 
 
 # --- conversations -----------------------------------------------------------
@@ -740,6 +776,10 @@ def status(root, now=None):
     if gap:
         parts.append("{} of {} chunks without vector".format(gap[1], gap[0]))
         warn = warn or gap[1] > gap[0] * 0.1
+        when, where = max((stored(state.get("model", {}), "last_ok"), "on this machine"),
+                          (stored(state.get("remote", {}), "last_ok"), "on the other machine"))
+        if when:
+            parts.append("last vector run {} ago {}".format(age_text(now - when), where))
     vault = state.get("vault", {})
     if stored(vault, "last_ok"):
         parts.append("vault {} old".format(age_text(now - stored(vault, "last_ok"))))
@@ -754,7 +794,9 @@ def status(root, now=None):
             parts.append("{} failed {}x ({}), next try in {}".format(
                 name, failures, record.get("error", ""),
                 age_text(max(0, stored(record, "next_try") - now))))
-            warn = warn or failures >= 3
+            # The other machine may be away or busy for hours without harm.
+            warn = warn or (now - stored(record, "failing_since") >= REMOTE_SILENT if name == "remote"
+                            else failures >= 3)
         elif record.get("waiting"):
             parts.append("{} waits: {}".format(name, record["waiting"]))
         elif record.get("note"):

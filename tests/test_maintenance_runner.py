@@ -225,7 +225,7 @@ class ModelTest(Steps):
         super().setUp()
         (self.root / "db").mkdir()
         self.wanted = True
-        patch = mock.patch.object(runner, "model_wanted", lambda root: self.wanted)
+        patch = mock.patch.object(runner, "model_wanted", lambda *_: self.wanted)
         patch.start()
         self.addCleanup(patch.stop)
 

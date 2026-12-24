@@ -393,6 +393,29 @@ def _stamp_geometry(vec_conn):
         vec_conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (key, setting))
 
 
+def geometry():
+    """What two machines must have in common before one may use the other's vectors."""
+    common = {"model": MODEL_NAME, "dim": VECTOR_DIM, "embed_engine": _engine_stamp()}
+    if EMBED_ENGINE == "fastembed":
+        common["fastembed_version"] = _fastembed_version()
+    return common
+
+
+def store_vectors(vec_conn, missing, digests, blobs):
+    """One transaction; returns the number of chunks that now have a vector."""
+    total = 0
+    for digest, blob in zip(digests, blobs):
+        for chunk_id, path, name, heading, mtime, _ in missing[digest]:
+            vec_conn.execute(
+                """INSERT OR REPLACE INTO vectors
+                   (chunk_id, path, name, section_heading, content_hash, embedding, mtime)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (chunk_id, path, name, heading, digest, blob, mtime))
+            total += 1
+    vec_conn.commit()
+    return total
+
+
 def run_full(index_db_path, vector_db_path):
     apply_background_policy()
     index_conn = None
@@ -583,15 +606,7 @@ def run_incremental(index_db_path, vector_db_path, keep_going=None):
             cpu_checkpoint()
             batch = order[i:i + batch_size]
             blobs = embed_texts([missing[digest][0][5] for digest in batch])
-            for digest, blob in zip(batch, blobs):
-                for chunk_id, path, name, heading, mtime, _ in missing[digest]:
-                    vec_conn.execute(
-                        """INSERT OR REPLACE INTO vectors
-                           (chunk_id, path, name, section_heading, content_hash, embedding, mtime)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                        (chunk_id, path, name, heading, digest, blob, mtime))
-                    total += 1
-            vec_conn.commit()
+            total += store_vectors(vec_conn, missing, batch, blobs)
 
         left = counts["missing"] - total
         print("Embedded {} new/changed chunks in {:.1f}s, {} moved, {} left".format(

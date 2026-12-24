@@ -2,6 +2,15 @@
 
 All notable changes to Eidetic are documented here.
 
+## vNEXT (unreleased — version assigned at the release gate)
+
+- *Vectors from another machine (off by default).* On a computer that is never calm enough for the embedding model,
+  `EIDETIC_VECTOR_COMMAND` in `local.env` names a command that computes the vectors elsewhere, for example over ssh:
+  `bin/vector_remote.py` sends the new texts, `bin/embed_worker.py` answers from memory and keeps nothing. Every
+  request also asks for a few known texts; unless their vectors come back the same, nothing is stored. The model on
+  this machine takes over only after a day without an answer. `maintenance.sh status` names the last way used.
+- `EIDETIC_VECTOR_QUIET` takes several ranges, separated by commas.
+
 ## v5.14.0 (2026-12-24)
 
 **Automatic capture is now OFF by default — this changes what an update does to your install.** Until now Eidetic
