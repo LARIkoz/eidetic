@@ -290,13 +290,16 @@ WAITS = {"EIDETIC_INDEX_LOCK_TIMEOUT": "30", "EIDETIC_RESOURCE_WAIT_SECONDS": "3
 
 
 def linked_notes_readable():
-    """Some notes are links into other folders. macOS may block whoever opens
-    them behind a permission window (see vault_reachable)."""
-    if sys.platform != "darwin":
+    """Some notes are links into other folders, or lie in a folder of the user's own. macOS may
+    block whoever opens them behind a permission window (see vault_reachable), a network disk
+    may not answer. The index step then leaves them out and goes on with everything else."""
+    import note_paths
+    own = bool(note_paths.configured(os.environ["EIDETIC_MEMORY_SYSTEM"]))
+    if sys.platform != "darwin" and not own:
         return True
     probe = ("import sys; sys.path.insert(0, sys.argv[1]); import index_impl as i\n"
              "for p in i.collect_files(sys.argv[2]):\n"
-             "    if i._linked(p): open(p, 'rb').read(1)")
+             "    if i._linked(p) or i.note_paths.names(p, sys.argv[2]): open(p, 'rb').read(1)")
     return run_command([sys.executable, "-c", probe, str(BIN), os.environ["EIDETIC_MEMORY_SYSTEM"]],
                        ACCESS_LIMIT * 2, WAITS)[0] == 0
 

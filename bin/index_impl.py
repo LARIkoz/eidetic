@@ -562,12 +562,16 @@ def _apply_dedup(pairs):
 def _free_headings(headings):
     """The same headings, a repeated one with the next free number: the table takes a heading
     once per file, and a file may hold "A", "A" and "A (2)" of its own."""
-    taken, out = set(headings), []
+    taken, out, given = set(headings), [], {}
     for heading in headings:
-        n, free = 1, heading
-        while free in out:
-            n += 1
-            free = f"{heading} ({n})" if f"{heading} ({n})" not in taken else free
+        n = given.get(heading, 0) + 1
+        free = heading
+        if n > 1:
+            while f"{heading} ({n})" in taken:
+                n += 1
+            free = f"{heading} ({n})"
+            taken.add(free)
+        given[heading] = n
         out.append(free)
     return out
 
@@ -983,6 +987,8 @@ def collect_files(memory_system=None):
             seen.add(f)
             files.append(f)
 
+    if os.environ.get("EIDETIC_SKIP_LINKED") == "1":
+        return files            # opening these folders hangs or is refused now; their rows stay
     real = {os.path.realpath(f) for f in files} if note_paths.configured(memory_system) else set()
     for f in note_paths.files(memory_system, exclude=EXCLUDE_FILES):
         cpu_checkpoint()
@@ -1144,7 +1150,7 @@ def _memory_system_of(conn):
     return memory_system_from_db(row[2]) if row and row[2] else None
 
 
-def _index_note(conn, filepath, meta, body):
+def _index_note(conn, filepath, meta, body, mtime):
     """A file named by EIDETIC_NOTE_PATHS: found by search, no card of ours. It takes no part in
     relations, confidence or the start of a chat; `source` tells every reader so."""
     root = _memory_system_of(conn)
@@ -1163,7 +1169,6 @@ def _index_note(conn, filepath, meta, body):
         rows = pieces
     rows = [row for row in rows if row[1].strip()]
     rows = [(h, text, date) for h, (_, text, date) in zip(_free_headings([r[0] for r in rows]), rows)]
-    mtime = file_mtime(filepath)
     conn.execute("DELETE FROM memory_chunks WHERE path = ?", (filepath,))
     conn.executemany(
         """INSERT INTO memory_chunks
@@ -1176,13 +1181,15 @@ def _index_note(conn, filepath, meta, body):
     conn.execute("INSERT OR REPLACE INTO index_meta (path, mtime) VALUES (?, ?)", (filepath, mtime))
 
 
-def index_file(conn, filepath, meta, body):
-    """Index a single file's sections into the database; after an error its old rows stand."""
+def index_file(conn, filepath, meta, body, mtime=None):
+    """Index a single file's sections into the database; after an error its old rows stand.
+    `mtime` was read before the text: a change in between is then seen by the next run."""
+    mtime = file_mtime(filepath) if mtime is None else mtime
     if not conn.in_transaction:      # else RELEASE would commit the file before the queue and the markers
         conn.execute("BEGIN")
     conn.execute("SAVEPOINT one_file")
     try:
-        _index_file(conn, filepath, meta, body)
+        _index_file(conn, filepath, meta, body, mtime)
     except BaseException:
         conn.execute("ROLLBACK TO one_file")
         raise
@@ -1190,15 +1197,14 @@ def index_file(conn, filepath, meta, body):
         conn.execute("RELEASE one_file")
 
 
-def _index_file(conn, filepath, meta, body):
+def _index_file(conn, filepath, meta, body, mtime):
     if note_paths.read_only(filepath, _memory_system_of(conn)):
-        _index_note(conn, filepath, meta, body)
+        _index_note(conn, filepath, meta, body, mtime)
         return
     project = detect_project(filepath)
     card_kind = infer_card_kind(meta, filepath)
     status = infer_status(meta, filepath)
     area = infer_area(meta, filepath, project)
-    mtime = file_mtime(filepath)
     sections = split_sections(body, filepath)
     sections = list(zip(_free_headings([h for h, _ in sections]), [text for _, text in sections]))
     lifecycle, confidence_value = _lifecycle_and_confidence(
@@ -1236,6 +1242,7 @@ def _index_file(conn, filepath, meta, body):
 def clear_indexed_file(conn, filepath, mtime):
     """Record an existing but now-empty memory file as having no indexable chunks."""
     conn.execute("DELETE FROM memory_chunks WHERE path = ?", (filepath,))
+    conn.execute("DELETE FROM card_events WHERE path = ?", (filepath,))
     conn.execute(
         "INSERT OR REPLACE INTO index_meta (path, mtime) VALUES (?, ?)",
         (filepath, mtime),
@@ -1460,7 +1467,7 @@ def propagate_declared_relations(conn):
 
 
 def run_full(conn, files):
-    """Full reindex: build temp DB then atomic swap via os.replace (B2: SIGKILL-safe)."""
+    """Full reindex: build a temporary database, then copy it into the old one in one transaction."""
     import shutil
     import tempfile
 
@@ -1483,11 +1490,12 @@ def run_full(conn, files):
         for filepath in files:
             cpu_checkpoint()
             try:
+                mtime = file_mtime(filepath)
                 with open(filepath, "r", encoding="utf-8", errors="replace") as f:
                     text = f.read()
                 meta, body = parse_frontmatter(text)
                 if body.strip():
-                    index_file(tmp_conn, filepath, meta, body)
+                    index_file(tmp_conn, filepath, meta, body, mtime)
                     indexed += 1
                     if filepath in pending_set:
                         surviving_pending.add(filepath)
@@ -1506,10 +1514,12 @@ def run_full(conn, files):
         if surviving_pending:
             set_pending_ingest_paths(tmp_conn, [p for p in pending if p in surviving_pending])
         tmp_conn.commit()
+        # Not os.replace(): a program that still has the old file open leaves its -wal beside
+        # the new one, and SQLite would mix the two into a damaged database.
+        tmp_conn.backup(conn)
         tmp_conn.close()
-
         conn.close()
-        os.replace(tmp_path, db_path)
+        os.remove(tmp_path)
 
         return indexed
     except Exception as e:
@@ -1547,6 +1557,9 @@ def _unreadable(path):
 def _note_out_of_reach(path, memory_system):
     """A note the setting still names, but its folder is away (a disk that is not mounted) or
     could not be listed. Its rows stay; doctor.sh names the folder."""
+    if os.environ.get("EIDETIC_SKIP_LINKED") == "1":     # do not touch the folder
+        named = note_paths.configured(memory_system)
+        return path in named or os.path.dirname(path) in named
     if not note_paths.names(path, memory_system):
         return False
     try:
@@ -1554,6 +1567,11 @@ def _note_out_of_reach(path, memory_system):
     except OSError:
         return True
     return False        # listed: deleted, or the same file is read under another name
+
+
+def _note_rows(conn):
+    return {row[0] for row in conn.execute(
+        "SELECT DISTINCT path FROM memory_chunks WHERE source = ?", (note_paths.SOURCE,))}
 
 
 def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
@@ -1569,6 +1587,7 @@ def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
                 table, ", ".join(columns), ", ".join("?" * len(columns))), [tuple(r) for r in rows])
 
     kept = set()
+    marked = _note_rows(conn)
     for (path,) in conn.execute("SELECT path FROM index_meta").fetchall():
         if path in have:
             continue
@@ -1578,10 +1597,11 @@ def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
                     if not parse_frontmatter(f.read())[1].strip():
                         continue
             except FileNotFoundError:
-                continue
+                if path not in marked or not _note_out_of_reach(path, memory_system):
+                    continue
             except OSError:
                 pass
-        elif not (_unreadable(path) or _note_out_of_reach(path, memory_system)):
+        elif not (_note_out_of_reach(path, memory_system) if path in marked else _unreadable(path)):
             continue
         copy("memory_chunks", path)
         copy("card_events", path)
@@ -1609,14 +1629,13 @@ def run_incremental(conn, files, *, defer_semantics=False):
     skip_existing = {} if force_backfill else existing
 
     memory_system = _memory_system_of(conn)
-    named = set(note_paths.files(memory_system, exclude=EXCLUDE_FILES))
+    named = set() if skip_linked else set(note_paths.files(memory_system, exclude=EXCLUDE_FILES))
     notes = {f for f in files if f in named and not own_card(f, memory_system)}
     # A note indexed under other settings (or as a card, or the other way round) is read again.
     row = conn.execute("SELECT value FROM schema_meta WHERE key = 'note_paths'").fetchone()
     note_stamp = note_paths.stamp(memory_system)
+    marked = _note_rows(conn)
     if not row or row[0] != note_stamp:
-        marked = {r[0] for r in conn.execute(
-            "SELECT DISTINCT path FROM memory_chunks WHERE source = ?", (note_paths.SOURCE,))}
         again = (notes | marked) & set(existing)
         skip_existing = {p: m for p, m in skip_existing.items() if p not in again}
         conn.executemany("UPDATE index_meta SET mtime = -1 WHERE path = ?", [(p,) for p in again])
@@ -1652,7 +1671,7 @@ def run_incremental(conn, files, *, defer_semantics=False):
                 text = f.read()
             meta, body = parse_frontmatter(text)
             if body.strip():
-                index_file(conn, filepath, meta, body)
+                index_file(conn, filepath, meta, body, mtime)
                 if filepath not in notes:
                     changed_cards.append(filepath)
                 if semantic_enabled and filepath not in pending_set and filepath not in notes:
@@ -1670,7 +1689,7 @@ def run_incremental(conn, files, *, defer_semantics=False):
     for old_path in existing_for_cleanup:
         cpu_checkpoint()
         if old_path not in current_paths:
-            if _unreadable(old_path) or _note_out_of_reach(old_path, memory_system):
+            if _note_out_of_reach(old_path, memory_system) if old_path in marked else _unreadable(old_path):
                 print(f"WARN: keep {old_path}: not accessible now", file=sys.stderr)
                 current_paths.add(old_path)
                 continue

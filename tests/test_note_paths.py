@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,45 @@ class NotesTest(unittest.TestCase):
         self.assertTrue(self.rows(conn, card))
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM card_events").fetchone()[0], 1)
         self.assertEqual(index_impl.pending_ingest_paths(conn), [str(card)])
+
+    def test_a_folder_that_hangs_stops_nothing_else(self):
+        self.index().close()
+        (self.cards / "card.md").write_text("The teal pump is new.\n")
+        with mock.patch.dict(os.environ, {"EIDETIC_SKIP_LINKED": "1"}), \
+                mock.patch.object(note_paths, "files", side_effect=AssertionError("touched")):
+            conn = self.index()
+        self.assertIn("new", self.rows(conn, self.cards / "card.md")[0][1])
+        self.assertEqual((len(self.rows(conn, self.list)), len(self.rows(conn, self.notes / "rule.md"))), (5, 1))
+        self.setting("")
+        with mock.patch.dict(os.environ, {"EIDETIC_SKIP_LINKED": "1"}):
+            self.assertEqual(self.rows(self.index(), self.list), [])
+
+    def test_a_change_while_the_file_is_read_is_not_missed(self):
+        real = index_impl.parse_frontmatter
+
+        def slow(text):
+            if "Decisions" in text and "late" not in text:
+                self.list.write_text(LIST + "- 2026-03-06 late\n")
+            return real(text)
+        with mock.patch.object(index_impl, "parse_frontmatter", slow):
+            self.index().close()
+        self.assertIn("late", self.rows(self.index(), self.list)[-1][1])
+
+    def test_a_full_run_beside_an_open_reader_leaves_a_sound_index(self):
+        conn = self.index()
+        conn.execute("PRAGMA journal_mode=WAL")
+        code = "import sqlite3,sys\nc=sqlite3.connect(sys.argv[1]);c.execute('select count(*) from memory_chunks').fetchone();print('open',flush=True);sys.stdin.read()"
+        with subprocess.Popen([sys.executable, "-c", code, self.db], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
+            reader.stdout.readline()
+            (self.cards / "second.md").write_text("violet " * 3000)
+            self.index().close()
+            self.index(full=True).close()
+            reader.stdin.close()
+        for full in (False, True):
+            conn = self.index(full)
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        self.assertEqual([p.name for p in (self.root / "db").glob("*.tmp.db*")], [])
 
     def test_what_cannot_be_reached_stays_in_the_index(self):
         self.index().close()
