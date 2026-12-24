@@ -135,7 +135,8 @@ class MaintenanceRuntimeTest(unittest.TestCase):
                 ensure_maintenance_hook(settings if settings is not None else {}, str(self.root))
             return " ".join(str(call.args[0]) for call in printed.call_args_list)
         local = self.root / "local.env"
-        self.assertIn("echo 'EIDETIC_SIGNALS=on' >> {}".format(shlex.quote(str(local))), said())
+        self.assertIn("bash {} capture on".format(shlex.quote(str(self.root / "bin/maintenance.sh"))), said())
+        self.assertIn("capture is OFF", said(EIDETIC_SIGNALS="maybe"))   # not a choice
         self.assertEqual(said(EIDETIC_SIGNALS="on"), "")
         self.assertEqual(said({"env": {"EIDETIC_SIGNALS": "off"}}), "")
         local.write_text("EIDETIC_FEEDBACK_OVERFLOW=pointer\n")
@@ -333,7 +334,7 @@ sys.exit(75)
     def test_runner_does_not_enable_disabled_features(self):
         runtime = self.root / "runtime"
         (runtime / "bin").mkdir(parents=True)
-        for name in ("maintenance.sh", "maintenance_runner.py", "assemble_context.py", "constants.py"):
+        for name in ("maintenance.sh", "maintenance_runner.py", "maintenance_hooks.py", "assemble_context.py", "constants.py"):
             (runtime / "bin" / name).write_bytes((REPO / "bin" / name).read_bytes())
         output = self.root / "flags"
         (runtime / "bin/index_impl.py").write_text(

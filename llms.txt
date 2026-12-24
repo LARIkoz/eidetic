@@ -28,7 +28,7 @@ Claude Code forgets between sessions. The built-in MEMORY.md has a 200-line plat
 - Age drift uses lifecycle/card-kind thresholds, and code-index chunks are exempt from calendar-age drift, so archived/resolved/fixed/superseded cards, historical findings, and unchanged source files do not create active stale noise
 - Feedback/user memories stay current unless lifecycle status is explicit, preventing active behavioral rules from being demoted by words like fixed, closed, or deprecated in descriptions
 - Auto context injection: 59+ behavioral rules always visible (no 10K hook stdout cap)
-- Automatic capture from conversations is off by default since v5.14.0; `EIDETIC_SIGNALS=on` in `~/.claude/memory-system/local.env` switches it on
+- Automatic capture from conversations is off by default since v5.14.0; `~/.claude/memory-system/bin/maintenance.sh capture on` switches it on
 - One maintenance runner per machine: hooks only leave a mark, indexing, vectors and vault export run in the background
 - Session signal extraction parses complete real Claude Code nested JSONL transcript lines from a capped tail window, preserves exact-boundary safe turns, ignores tool-result blocks, uses prefix-filtered Haiku primary, and falls back to Codex CLI when the Claude route is unavailable or returns no valid signal lines
 - Lifecycle capture records metadata-only file-edit, Bash, and selected tool-failure events with HMAC-only project/path identity, sensitive-root exclusion, and no raw commands, descriptions, errors, paths, filenames, content, diffs, stdout/stderr, or tool output

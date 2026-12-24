@@ -27,7 +27,7 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_VECTOR_MIN_FREE_PCT   free memory percent needed for the model (40)
   EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45
   EIDETIC_SIGNALS               "on" = read conversations for signals and M3;
-                                off by default
+                                off by default; `maintenance.sh capture on|off`
   EIDETIC_SIGNAL_DELAY          seconds a conversation waits; answers in
                                 between become one extraction (3600)
   EIDETIC_SIGNAL_PROBE_URL      asked before any extraction; no answer = wait
@@ -52,6 +52,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+from maintenance_hooks import capture_choice
 
 BIN = Path(__file__).resolve().parent
 LABEL = "com.eidetic.maintenance"
@@ -104,6 +106,8 @@ def load_settings(root):
         for key, setting in configured.items():
             if re.fullmatch(r"EIDETIC_[A-Z0-9_]+", key) and isinstance(setting, (str, int, float)):
                 os.environ.setdefault(key, str(setting))
+    if not os.environ.get("EIDETIC_SIGNALS", "").strip():
+        os.environ.pop("EIDETIC_SIGNALS", None)   # empty is no choice, as in the hook
     load_local_env(str(root))
 
 
@@ -494,7 +498,7 @@ def read_offset(path):
 
 
 def capture_on():
-    return os.environ.get("EIDETIC_SIGNALS", "").strip().lower() in ("1", "on", "true", "yes")
+    return capture_choice(os.environ.get("EIDETIC_SIGNALS")) is True
 
 
 def switched_off(root):
@@ -816,11 +820,49 @@ def command_agent(root, install):
     return 1
 
 
+def choose_capture(root, choice):
+    """One EIDETIC_SIGNALS line in local.env; every other line stays as it is."""
+    path = Path(os.path.realpath(root / "local.env"))
+    try:
+        old, mode = path.read_bytes(), path.stat().st_mode & 0o777
+    except FileNotFoundError:
+        old, mode = b"", 0o600
+    kept = [line for line in old.splitlines() if not line.startswith(b"EIDETIC_SIGNALS=")]
+    fd, temporary = tempfile.mkstemp(prefix=".local.env.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(b"\n".join(kept + [b"EIDETIC_SIGNALS=" + choice.encode(), b""]))
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+
+
+def command_capture(root, choice):
+    if choice:
+        choose_capture(root, choice)
+    load_settings(root)
+    state = "off" if switched_off(root) else "on"
+    print(state)
+    if choice and state != choice:
+        stops = [str(root / name) for name in (".signals-off", ".maintenance-off") if (root / name).exists()]
+        print("The line is written, but {}.".format(
+            " and ".join(stops) + " stops it" if stops
+            else "EIDETIC_SIGNALS in the environment or in settings.json says otherwise"), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Eidetic maintenance")
     parser.add_argument("command", choices=("run", "status", "warn", "on", "off", "capture",
                                             "install-agent", "remove-agent"))
-    command = parser.parse_args(argv).command
+    parser.add_argument("choice", nargs="?", choices=("on", "off"), help="with capture: switch it")
+    arguments = parser.parse_args(argv)
+    command = arguments.command
+    if arguments.choice and command != "capture":
+        parser.error("only capture takes on or off")
     root = memory_root()
     if command == "run":
         return command_run(root)
@@ -830,9 +872,7 @@ def main(argv=None):
             print(line)
         return 0
     if command == "capture":
-        load_settings(root)
-        print("off" if switched_off(root) else "on")
-        return 0
+        return command_capture(root, arguments.choice)
     if command == "off":
         root.mkdir(parents=True, exist_ok=True)
         (root / ".maintenance-off").touch()

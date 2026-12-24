@@ -28,11 +28,12 @@ if [ "${EIDETIC_SIGNALS_NOW:-}" != "1" ]; then
     # settings.json (env) or in local.env. A call with EIDETIC_SIGNALS_NOW=1 is
     # somebody asking for it.
     CAPTURE="${EIDETIC_SIGNALS:-}"
-    if [ -z "$CAPTURE" ] && [ -f "$MEMORY_SYSTEM/local.env" ]; then
+    if [ -z "${CAPTURE//[[:space:]]/}" ] && [ -f "$MEMORY_SYSTEM/local.env" ]; then
         while IFS='=' read -r key value || [ -n "$key" ]; do   # the last line may lack its end
-            [ "$key" != "EIDETIC_SIGNALS" ] || { CAPTURE="${value//\"/}"; break; }
+            [ "$key" != "EIDETIC_SIGNALS" ] || { CAPTURE="$value"; break; }
         done < "$MEMORY_SYSTEM/local.env"
     fi
+    CAPTURE="${CAPTURE//[[:space:]\"\']/}"   # as capture_choice in bin/maintenance_hooks.py
     case "$CAPTURE" in 1|[Oo][Nn]|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) ;; *) exit 0 ;; esac
     [[ "$INPUT" =~ \"transcript_path\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]] || exit 0
     MARKED="${BASH_REMATCH[1]//\\\//\/}"

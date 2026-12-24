@@ -246,10 +246,10 @@ This is Eidetic implementing the **structure** of [Karpathy's **LLM Wiki**](http
 **Since v5.14.0 Eidetic does not read your conversations unless you ask it to.** Earlier versions did so after every answer of every session, which overloaded machines with many sessions. The new way — a marked conversation is read once an hour, one at a time for the whole machine — is tested but not yet proven in daily use, so it is opt-in. Search, session context and your own notes work as before. Switch capture on with one line:
 
 ```bash
-echo 'EIDETIC_SIGNALS=on' >> ~/.claude/memory-system/local.env
+bash ~/.claude/memory-system/bin/maintenance.sh capture on
 ```
 
-To switch it off again, change that line to `EIDETIC_SIGNALS=off` (the first such line counts); `touch ~/.claude/memory-system/.signals-off` stops it whatever is set.
+`capture off` switches it off again (both set `EIDETIC_SIGNALS` in `local.env`); `touch ~/.claude/memory-system/.signals-off` stops it whatever is set.
 
 When it is on, a small LLM pulls `Decision:/Rule:/Worked:/Failed:/Knowledge:` signals from the transcript and compounds them (`source: agent-extracted`, 0.5× weight). It runs on **whichever CLI you have** — Claude or Codex — degrading `claude-batch → claude --print → codex-batch → codex exec`, so any install with the `claude` _or_ `codex` CLI captures signals. Pick the capture model to match your CLI:
 

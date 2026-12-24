@@ -385,8 +385,9 @@ echo ""
 COMMAND_MEMORY_SYSTEM=$(printf '%q' "$MEMORY_SYSTEM")
 echo "What happens now:"
 echo "  - Every session start: rules auto-injected + update check (background)"
-echo "  - Automatic capture of decisions and lessons from conversations is OFF. Switch it on with:"
-echo "      echo 'EIDETIC_SIGNALS=on' >> $COMMAND_MEMORY_SYSTEM/local.env"
+CAPTURE=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$MEMORY_SYSTEM/bin/maintenance.sh" capture 2>/dev/null || echo unknown)
+echo "  - Automatic capture of decisions and lessons from conversations: $CAPTURE. Switch it with:"
+echo "      bash $COMMAND_MEMORY_SYSTEM/bin/maintenance.sh capture on|off"
 echo "  - Search: $COMMAND_MEMORY_SYSTEM/bin/search.sh \"your query\""
 echo "  - Recall skill: /memory-recall in Claude Code"
 echo "  - Health: $COMMAND_MEMORY_SYSTEM/bin/health.sh"

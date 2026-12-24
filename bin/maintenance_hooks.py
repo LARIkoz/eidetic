@@ -10,26 +10,35 @@ CAPTURE_NOTICE = """
    overloaded machines with many sessions, and the new way (once an hour, one
    conversation at a time) is not yet proven in daily use. Your notes, search and the
    context at session start work as before. Switch it on with one line:
-     echo 'EIDETIC_SIGNALS=on' >> {}
-   To keep it off without this message, write EIDETIC_SIGNALS=off there instead."""
+     bash {0} capture on
+   To keep it off without this message:
+     bash {0} capture off"""
+
+
+def capture_choice(text):
+    """True, False, or None when nothing valid is chosen. hooks/session-signals.sh
+    reads EIDETIC_SIGNALS the same way."""
+    word = re.sub(r"[\s\"']", "", str(text or "")).lower()
+    return {"1": True, "on": True, "true": True, "yes": True,
+            "0": False, "off": False, "false": False, "no": False}.get(word)
 
 
 def capture_notice(settings, memory_system=""):
     """The text for an install that has not chosen yet, else "". Updaters of
     earlier versions import this module from the new files, so it reaches them too."""
     root = os.path.abspath(os.path.expanduser(memory_system or "~/.claude/memory-system"))
-    local = os.path.join(root, "local.env")
     environment = settings.get("env")
-    if (os.environ.get("EIDETIC_SIGNALS") or os.path.exists(os.path.join(root, ".signals-off"))
-            or isinstance(environment, dict) and environment.get("EIDETIC_SIGNALS")):
-        return ""
+    chosen = [os.environ.get("EIDETIC_SIGNALS"),
+              environment.get("EIDETIC_SIGNALS") if isinstance(environment, dict) else None]
     try:
-        with open(local, encoding="utf-8", errors="replace") as f:
-            if re.search(r"^EIDETIC_SIGNALS=.", f.read(), re.M):
-                return ""
+        with open(os.path.join(root, "local.env"), encoding="utf-8", errors="replace") as f:
+            chosen += re.findall(r"^EIDETIC_SIGNALS=(.*)$", f.read(), re.M)[:1]   # the first counts
     except OSError:
         pass
-    return CAPTURE_NOTICE.format(shlex.quote(local))
+    if (os.path.exists(os.path.join(root, ".signals-off"))
+            or any(capture_choice(text) is not None for text in chosen)):
+        return ""
+    return CAPTURE_NOTICE.format(shlex.quote(os.path.join(root, "bin", "maintenance.sh")))
 
 
 def _owned_command(command, memory_system):

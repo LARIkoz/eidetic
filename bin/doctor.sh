@@ -310,7 +310,7 @@ SIGNAL_DESC=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 "$SCRIPT_DIR/signal
 [ -z "$SIGNAL_DESC" ] && SIGNAL_DESC="${EIDETIC_SIGNAL_CLAUDE_MODEL:-sonnet (default)}"
 note "Card extraction (session-end signals): $SIGNAL_DESC  (install choice .signal_model; runtime override EIDETIC_SIGNAL_CLAUDE_MODEL; codex fallback EIDETIC_SIGNAL_CODEX_MODEL)"
 CAPTURE=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 "$SCRIPT_DIR/maintenance_runner.py" capture 2>/dev/null || echo unknown)
-note "Automatic capture: $CAPTURE  (EIDETIC_SIGNALS=on in $MEMORY_SYSTEM/local.env switches it on; off by default)"
+note "Automatic capture: $CAPTURE  (switch: bash $MEMORY_SYSTEM/bin/maintenance.sh capture on|off; off by default)"
 # codex-only override: the Stop hook skips the Claude route entirely when
 # EIDETIC_SIGNAL_SKIP_CLAUDE is set. It usually lives in settings.json env (applied
 # by Claude Code sessions, not this shell), so check there too — otherwise the doctor

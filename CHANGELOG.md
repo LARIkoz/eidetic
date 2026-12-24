@@ -10,11 +10,11 @@ with many sessions. The new way (below) reads a conversation once an hour, one a
 proven in daily use, so you switch it on yourself:
 
 ```bash
-echo 'EIDETIC_SIGNALS=on' >> ~/.claude/memory-system/local.env
+bash ~/.claude/memory-system/bin/maintenance.sh capture on
 ```
 
 `install.sh` and `update.sh` print this while nothing is chosen, also when an older `update.sh` does the update.
-`EIDETIC_SIGNALS=off` keeps it off without the message. Notes, search, session context and `remember.py` are not
+`capture off` keeps it off without the message; both write `EIDETIC_SIGNALS` to `local.env`. Notes, search, session context and `remember.py` are not
 affected. The same switch covers the M3 loop. `doctor.sh` shows the state.
 
 **Fixes.**

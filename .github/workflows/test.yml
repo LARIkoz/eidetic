@@ -862,15 +862,19 @@ jobs:
           PATH="$tmp/fakebin:$PATH" bash hooks/smart-memory-inject.sh >/tmp/hook.out 2>/tmp/hook.err
           python3 - << 'PY'
           import os
+          import subprocess
           import time
           from pathlib import Path
 
           memory_system = os.environ["EIDETIC_MEMORY_SYSTEM"]
           path = Path(os.environ["HOOK_LOG"])
           for _ in range(100):   # the code index runs beside the session start
-              if path.exists() and path.read_text(encoding="utf-8").endswith("\n"):
+              running = subprocess.run(["pgrep", "-f", memory_system + "/bin/"], stdout=subprocess.DEVNULL)
+              if path.exists() and running.returncode == 1:
                   break
               time.sleep(0.1)
+          else:
+              raise SystemExit("the background work did not end")
           log = path.read_text(encoding="utf-8").splitlines()
           assert log[0].split("|") == [
               f"{memory_system}/db/index.db",

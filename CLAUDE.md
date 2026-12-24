@@ -13,7 +13,7 @@ This installs everything: FTS5 index, hooks, recall skill, session counter. Zero
 ## What happens after install
 
 - **Every session start:** Your context is enriched with 59+ behavioral rules + project context + recent cross-project knowledge. This is automatic — you don't need to do anything.
-- **Automatic capture (off by default):** with `EIDETIC_SIGNALS=on` in `~/.claude/memory-system/local.env`, decisions, rules, and failures are extracted from marked conversations once an hour and compounded into existing memory files. Do not switch it on without asking the user.
+- **Automatic capture (off by default):** after `~/.claude/memory-system/bin/maintenance.sh capture on`, decisions, rules, and failures are extracted from marked conversations once an hour and compounded into existing memory files. Do not switch it on without asking the user.
 - **Mid-session:** Use `/memory-recall <query>` to search all memories in an isolated context.
 
 ## If you're migrating from built-in auto-memory

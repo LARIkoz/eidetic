@@ -667,7 +667,9 @@ class SignalsTest(Base):
         runner.run_signals(self.root)                       # a mark from before stays unread
         self.assertEqual(self.read, [])
         for setting, marked in (("", False), ("EIDETIC_SIGNALS=off\n", False), ("X=1\nEIDETIC_SIGNALS=on", True),
-                                ('EIDETIC_SIGNALS="on"\n', True)):
+                                ('EIDETIC_SIGNALS="on"\n', True), ("EIDETIC_SIGNALS=on \r\n", True),
+                                ("EIDETIC_SIGNALS='Yes'\n", True), ("EIDETIC_SIGNALS=maybe\n", False),
+                                ("EIDETIC_SIGNALS=off\nEIDETIC_SIGNALS=on\n", False)):
             (self.root / "local.env").write_text(setting)
             mark = self.queue / "two.jsonl.mark"
             if mark.exists():
@@ -677,8 +679,35 @@ class SignalsTest(Base):
             with mock.patch.dict(os.environ), mock.patch("builtins.print") as said:
                 runner.main(["capture"])
             said.assert_called_once_with("on" if marked else "off")
+        (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\n")
         self.answer("three", EIDETIC_SIGNALS="off")         # the environment wins
         self.assertFalse((self.queue / "three.jsonl.mark").exists())
+        self.answer("three", EIDETIC_SIGNALS=" ")           # empty is no choice
+        self.assertTrue((self.queue / "three.jsonl.mark").exists())
+        with mock.patch.dict(os.environ, EIDETIC_SIGNALS=" "):
+            runner.load_settings(self.root)
+            self.assertTrue(runner.capture_on())
+
+    def test_capture_command_sets_one_line(self):
+        del os.environ["EIDETIC_SIGNALS"]
+        local = self.root / "local.env"
+
+        def switch(*words):
+            with mock.patch.dict(os.environ), mock.patch("builtins.print") as said:
+                code = runner.main(["capture"] + list(words))
+            return code, said.call_args_list[0].args[0]
+        self.assertEqual(switch("on"), (0, "on"))           # no file yet
+        for before in ("X=1", "X=1\nEIDETIC_SIGNALS=off\n", "EIDETIC_SIGNALS=off\nX=1\nEIDETIC_SIGNALS=on\n"):
+            local.write_text(before)
+            local.chmod(0o640)
+            self.assertEqual(switch("on"), (0, "on"))
+            self.assertEqual(local.read_text(), "X=1\nEIDETIC_SIGNALS=on\n")
+            self.assertEqual(local.stat().st_mode & 0o777, 0o640)
+        (self.root / ".signals-off").touch()
+        self.assertEqual(switch("on"), (1, "off"))          # said, not hidden
+        (self.root / ".signals-off").unlink()
+        self.assertEqual(switch("off"), (0, "off"))
+        self.assertEqual(switch(), (0, "off"))
 
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)
@@ -885,6 +914,12 @@ class HookTest(Base):
         (self.memory / "alpha.md").write_text(CARD.format("alpha"))
         self.rules = self.home / ".claude/rules/memory-context.md"
         self.beat = self.root / ".maintenance-heartbeat"
+        self.addCleanup(self.background_ends)
+
+    def background_ends(self):
+        """A hook may leave a detached runner, which writes until it ends."""
+        self.assertTrue(wait_for(lambda: subprocess.run(
+            ["pgrep", "-f", str(self.root) + "/bin/"], stdout=subprocess.DEVNULL).returncode == 1, 60))
 
     def hook(self, name, timeout=60):
         return subprocess.run(["/bin/bash", str(self.home / ".claude/hooks" / name)],
