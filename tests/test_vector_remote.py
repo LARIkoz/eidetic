@@ -231,6 +231,8 @@ class QuestionTest(unittest.TestCase):
         (self.root / "bin/embed.py").write_text((REPO / "bin/embed.py").read_text().replace(
             "def _embed_prefixed(texts):", "def _embed_prefixed(texts):\n    open({!r}, 'w').close()\n    return []\n\n"
             "def _unused(texts):".format(str(self.home / "model-here"))))
+        (self.root / "bin/rerank.py").write_text("def scores(query, docs):\n    open({!r}, 'w').close()\n    return [9.0] * len(docs)\n"
+                                                 .format(str(self.home / "model-here")))
         self.answer("json.dump({{'geometry': r['geometry'], 'vectors': [[text_key(t), base64.b64encode("
                     "np.eye(1, {}, dtype=np.float32).tobytes()).decode()] for t in r['texts']]}}, sys.stdout)".format(
                         embed.VECTOR_DIM))
@@ -270,6 +272,31 @@ class QuestionTest(unittest.TestCase):
         self.assertEqual(self.search("полосатая лошадь"), (["zebra"], ""))
         log = (self.root / "events/question-vectors.log").read_text()
         self.assertRegex(log, r"^\S+Z \d+\.\d answered\n$")
+
+    def test_no_model_here_whatever_way_a_search_starts(self):
+        # A hit too weak to stand alone (0.83) is what the cross-encoder is asked about.
+        self.answer("v = np.eye(1, {}, dtype=np.float32)[0] * 0.83; v[1] = (1 - 0.83 ** 2) ** 0.5\n"
+                    "json.dump({{'geometry': r['geometry'], 'vectors': [[text_key(t), base64.b64encode("
+                    "v.tobytes()).decode()] for t in r['texts']]}}, sys.stdout)".format(embed.VECTOR_DIM))
+        db, question, trace = str(self.root / "db/index.db"), "полосатая лошадь", self.home / "model-here"
+        direct = ("import sys; sys.path.insert(0, {!r}); import search_impl\n"
+                  "print([r['confidence'] for r in search_impl._run_query({!r}, {!r}, 5, None)])").format(
+                      str(self.root / "bin"), db, question)
+        ways = ([str(self.root / "bin/search_impl.py"), db, question], ["-c", direct],
+                [str(self.root / "bin/embed.py"), db, str(self.root / "db/vectors.db"), "--search", question])
+
+        def start(way):
+            return subprocess.run([sys.executable, *way], env=self.env, capture_output=True, text=True, timeout=40)
+        self.assertEqual(self.search(question)[0], ["zebra"])
+        for way in ways:
+            done = start(way)
+            self.assertFalse(trace.exists(), done.stdout + done.stderr)
+        self.assertEqual(done.returncode, 2)
+        (self.root / "local.env").unlink()   # the same traps do catch a load
+        for way in ways:
+            start(way)
+            self.assertTrue(trace.exists(), way)
+            trace.unlink()
 
     def test_no_answer_means_words_only_and_says_so(self):
         for code, why in (("print('eidetic: busy, short of memory', file=sys.stderr); sys.exit(75)", "short of memory"),

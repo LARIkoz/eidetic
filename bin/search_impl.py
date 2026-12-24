@@ -572,7 +572,8 @@ def _cross_encoder_salvage(results, query, query_tokens):
     Runs only when the whole result set is about to be reported as "no confident
     results" yet a vector candidate sits in the ambiguous band. Loads the
     multilingual cross-encoder lazily (1GB ONNX) and only for those candidates,
-    so confident queries never pay for it. A logit >= CROSS_ENCODER_CONFIRM_MIN
+    so confident queries never pay for it, and never where another machine
+    computes the vectors. A logit >= CROSS_ENCODER_CONFIRM_MIN
     promotes the hit to "medium"; everything else is left untouched.
     """
     eligible = [
@@ -583,6 +584,8 @@ def _cross_encoder_salvage(results, query, query_tokens):
         return
 
     try:
+        if _other_machine():
+            return
         rerank_path = os.path.join(os.path.dirname(__file__), "rerank.py")
         spec = importlib.util.spec_from_file_location("eidetic_rerank", rerank_path)
         if spec is None or spec.loader is None:
@@ -1051,7 +1054,7 @@ def _enriched_results(db_path, query, limit, type_filter):
 
 
 NOT_BY_MEANING = "search by meaning was not available ({}); this is by words only, ask again shortly or in English"
-_elsewhere = ""        # EIDETIC_VECTOR_COMMAND in the enrichment worker: the model must not load here
+_elsewhere = None      # EIDETIC_VECTOR_COMMAND, "" without one, None before the first look
 _no_question = []      # why the other machine gave no vector for a question
 _compute_busy = False  # set at start when the shared CPU debt outlasts the wait
 
@@ -1067,6 +1070,15 @@ def _vector_command():
     finally:
         os.environ.clear()
         os.environ.update(before)
+
+
+def _other_machine():
+    """The command of the machine that computes for this one. With one, no search may
+    load a model here: neither the embedder nor the cross-encoder."""
+    global _elsewhere
+    if _elsewhere is None:
+        _elsewhere = _vector_command()
+    return _elsewhere
 
 
 def _bounded_results(db_path, query, limit, type_filter):
@@ -1149,11 +1161,11 @@ def _vector_search(vector_db, index_conn, query, limit, type_filter, drift_data=
         engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(engine)
         given = {}
-        if _elsewhere:
+        if _other_machine():
             import maintenance_runner
             import vector_remote
             given["blob"], reason = vector_remote.question(
-                _elsewhere, query, engine._embed(), maintenance_runner.memory_root())
+                _other_machine(), query, engine._embed(), maintenance_runner.memory_root())
             if reason:
                 _no_question.append(reason)
                 return []
@@ -1381,7 +1393,7 @@ if __name__ == "__main__":
             # Keep model-library diagnostics away from the JSON protocol.
             from contextlib import redirect_stdout
             with redirect_stdout(sys.stderr):
-                _elsewhere = _vector_command()
+                _other_machine()
                 results = _enriched_results(*request)
             if _no_question:
                 results = {"results": results, "no_question": _no_question[0]}

@@ -687,6 +687,10 @@ def main(argv=None):
 
     # --search is a read-only path; never block it behind a running reindex.
     if len(argv) > 4 and argv[3] == "--search":
+        from search_impl import _other_machine
+        if _other_machine():
+            print("EIDETIC_VECTOR_COMMAND is set, no model is loaded here: use search.sh", file=sys.stderr)
+            return 2
         results = search(vector_db, argv[4])
         for sim, cid, path, name, *_ in results:
             print(f"  {sim:.3f}  {name or path}")
