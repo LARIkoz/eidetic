@@ -2,7 +2,7 @@
 
 # Eidetic: Claude Code memory across sessions and projects
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.15.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.16.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Every Claude Code session starts with an empty context. Eidetic gives Claude Code a long-term memory: it takes the notes
 Claude Code already writes about your projects, shows Claude your rules and the notes that matter at the start of each

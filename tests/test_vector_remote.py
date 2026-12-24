@@ -312,7 +312,7 @@ class QuestionTest(unittest.TestCase):
         def start(way):
             return subprocess.run([sys.executable, *way], env=self.env, capture_output=True, text=True, timeout=40)
         self.assertEqual(self.search(question)[0], ["zebra"])
-        for way, says in zip(ways, ("confident", "['low']", "0.830  zebra")):
+        for way, says in zip(ways, ("zebra", "['low']", "0.830  zebra")):
             done = start(way)
             self.assertFalse(trace.exists(), done.stdout + done.stderr)
             self.assertEqual(done.returncode, 0, done.stderr)

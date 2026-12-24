@@ -2,7 +2,7 @@
 
 # Eidetic: память Claude Code между сессиями и проектами
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.15.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.16.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Каждая сессия Claude Code начинается с пустого контекста. Eidetic добавляет к Claude Code долговременную память: берёт
 заметки, которые тот и так пишет о ваших проектах, и в начале каждой сессии показывает Claude ваши правила и самое
