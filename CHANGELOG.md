@@ -7,9 +7,8 @@ All notable changes to Eidetic are documented here.
 - *Vectors from another machine (off by default).* On a computer that is never calm enough for the embedding model,
   `EIDETIC_VECTOR_COMMAND` in `local.env` names a command that computes the vectors elsewhere, for example over ssh:
   `bin/vector_remote.py` sends the new texts, `bin/embed_worker.py` answers from memory and keeps nothing. Every
-  request also asks for three known texts; unless their vectors come back the same, nothing is stored
-  (only an empty store starts without this check). A refusal is
-  tried again after 10 minutes. The model on this machine takes over only after a day without an answer.
+  request also asks for three known texts; unless their vectors come back the same, nothing is stored (only an
+  empty store starts without this check). A refusal is tried again after 10 minutes. The model on this machine takes over only after a day without an answer.
   `maintenance.sh status` names the last way used and since when the other machine refuses. `doctor.sh` checks the
   search over the other machine as well and loads no model here.
 - *A search asks the other machine too.* With `EIDETIC_VECTOR_COMMAND` the vector of the question comes from there, and
@@ -27,9 +26,10 @@ All notable changes to Eidetic are documented here.
   dot, an underscore or a space found nothing. A subfolder of a repository and a second git worktree found nothing
   either; now they get the notes of the repository, as in Claude Code itself. And `app` no longer gets the notes of
   `app-two`. Automatic capture and `remember.py` file new notes by the same rule (`bin/project_names.py`).
-- *Fix: nothing goes to an outside model unredacted.* Keys, tokens, e-mail addresses and similar data are now taken out of
+- *Fix: text is redacted before it goes to an outside model.* Keys, passwords written with their name, tokens, e-mail addresses and similar data are now taken out of
   the conversations read by automatic capture, of the notes in the Obsidian export with polishing, and of a query
-  translated by `cli`. Until now only the check of a filed note did so.
+  translated by `cli`. Until now only the check of a filed note did so. A secret is known by its form or its name: a
+  password in a plain sentence still passes.
 - *Fix: lessons that had to wait were filed under the project of the next conversation.* Now they go to their own.
 - *Fix: an index built through the engine API with `mlx` was never searched.* `Index.stamp()` now records the engine.
 - The messages of the topic bases name `eidetic-base`, the command that exists. The experimental route to a model of your
