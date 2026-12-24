@@ -31,7 +31,9 @@ def _setting(name):
 
 
 def route():
-    return _setting("EIDETIC_LOCAL_ROUTE") or "local"
+    """EIDETIC_LOCAL_ROUTE; an older setup named its route in EIDETIC_SIGNAL_LOCAL only."""
+    chosen = _setting("EIDETIC_LOCAL_ROUTE") or _setting("EIDETIC_SIGNAL_LOCAL")
+    return chosen if chosen not in ("", "0", "off", "no", "false") else "local"
 
 
 def names():

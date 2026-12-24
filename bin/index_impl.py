@@ -559,6 +559,19 @@ def _apply_dedup(pairs):
     return out
 
 
+def _free_headings(headings):
+    """The same headings, a repeated one with the next free number: the table takes a heading
+    once per file, and a file may hold "A", "A" and "A (2)" of its own."""
+    taken, out = set(headings), []
+    for heading in headings:
+        n, free = 1, heading
+        while free in out:
+            n += 1
+            free = f"{heading} ({n})" if f"{heading} ({n})" not in taken else free
+        out.append(free)
+    return out
+
+
 def split_sections(body, filepath):
     """Split a markdown body into chunks, size-aware and recursive (spec-chunker).
 
@@ -772,7 +785,8 @@ def check_evidence_divergence(conn):
             proj.setdefault(path, set()).add((ts, et))
         candidates = set(proj)
         for (path,) in conn.execute(
-                "SELECT DISTINCT path FROM memory_chunks WHERE section_heading = 'Evidence'"):
+                "SELECT DISTINCT path FROM memory_chunks WHERE section_heading = 'Evidence' "
+                "AND IFNULL(source, '') != 'note-folder'"):
             candidates.add(path)
     except sqlite3.OperationalError:
         return problems  # pre-1B DB without card_events — nothing to check
@@ -1146,8 +1160,9 @@ def _index_note(conn, filepath, meta, body):
             heading = heading or base
             for part in (_paragraph_windows(heading, text) if len(text) > MAX_CHUNK_CHARS else [(heading, text)]):
                 pieces.append((part[0], part[1], date))
-        headings = _apply_dedup([(h, text) for h, text, _ in pieces])
-        rows = [(h, text, date) for (h, text), (_, _, date) in zip(headings, pieces)]
+        rows = pieces
+    rows = [row for row in rows if row[1].strip()]
+    rows = [(h, text, date) for h, (_, text, date) in zip(_free_headings([r[0] for r in rows]), rows)]
     mtime = file_mtime(filepath)
     conn.execute("DELETE FROM memory_chunks WHERE path = ?", (filepath,))
     conn.executemany(
@@ -1157,12 +1172,23 @@ def _index_note(conn, filepath, meta, body):
            VALUES (?, NULL, ?, ?, 'observed', ?, 0.7, ?, ?, ?, '', '', ?, ?, ?, ?)""",
         [(filepath, name, meta["type"], note_paths.SOURCE, date, infer_card_kind(meta, filepath),
           infer_status(meta, filepath), heading, text, meta["description"], mtime)
-         for heading, text, date in rows if text.strip()])
+         for heading, text, date in rows])
     conn.execute("INSERT OR REPLACE INTO index_meta (path, mtime) VALUES (?, ?)", (filepath, mtime))
 
 
 def index_file(conn, filepath, meta, body):
-    """Index a single file's sections into the database."""
+    """Index a single file's sections into the database; after an error its old rows stand."""
+    conn.execute("SAVEPOINT one_file")
+    try:
+        _index_file(conn, filepath, meta, body)
+    except BaseException:
+        conn.execute("ROLLBACK TO one_file")
+        raise
+    finally:
+        conn.execute("RELEASE one_file")
+
+
+def _index_file(conn, filepath, meta, body):
     if note_paths.read_only(filepath, _memory_system_of(conn)):
         _index_note(conn, filepath, meta, body)
         return
@@ -1172,6 +1198,7 @@ def index_file(conn, filepath, meta, body):
     area = infer_area(meta, filepath, project)
     mtime = file_mtime(filepath)
     sections = split_sections(body, filepath)
+    sections = list(zip(_free_headings([h for h, _ in sections]), [text for _, text in sections]))
     lifecycle, confidence_value = _lifecycle_and_confidence(
         conn, filepath, meta, card_kind, body)
 
@@ -1464,6 +1491,7 @@ def run_full(conn, files):
                         surviving_pending.add(filepath)
             except Exception as e:
                 print(f"WARN: skip {filepath}: {e}", file=sys.stderr)
+        _keep_out_of_reach(conn, tmp_conn, files, memory_system_from_db(db_path))
         tmp_conn.commit()
         if propagate_declared_relations(tmp_conn) is False:
             tmp_conn.close()
@@ -1514,6 +1542,46 @@ def _unreadable(path):
     return False
 
 
+def _note_out_of_reach(path, memory_system):
+    """A note the setting still names, but its folder is away (a disk that is not mounted) or
+    could not be listed. Its rows stay; doctor.sh names the folder."""
+    if not note_paths.names(path, memory_system):
+        return False
+    if not os.path.isdir(os.path.dirname(path)):
+        return True
+    named = os.path.normpath(path) in note_paths.configured(memory_system)
+    return os.path.exists(path) and (named or os.path.basename(path) not in EXCLUDE_FILES)
+
+
+def _keep_out_of_reach(conn, tmp_conn, files, memory_system):
+    """A full run builds a new index: rows of a file that cannot be read now come from the old one."""
+    have = {row[0] for row in tmp_conn.execute("SELECT path FROM index_meta")}
+    listed = set(files)
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(memory_chunks)") if row[1] != "id"]
+    kept = 0
+    for (path,) in conn.execute("SELECT path FROM index_meta").fetchall():
+        if path in have:
+            continue
+        if path in listed:
+            try:                       # an emptied file has no rows; an unreadable one keeps them
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    if not parse_frontmatter(f.read())[1].strip():
+                        continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+        elif not (_unreadable(path) or _note_out_of_reach(path, memory_system)):
+            continue
+        rows = conn.execute("SELECT {} FROM memory_chunks WHERE path = ?".format(", ".join(columns)), (path,)).fetchall()
+        tmp_conn.executemany("INSERT INTO memory_chunks ({}) VALUES ({})".format(
+            ", ".join(columns), ", ".join("?" * len(columns))), [tuple(r) for r in rows])
+        tmp_conn.execute("INSERT INTO index_meta (path, mtime) VALUES (?, -1)", (path,))   # read again when it can be
+        kept += 1
+        print(f"WARN: keep {path}: not accessible now", file=sys.stderr)
+    return kept
+
+
 def run_incremental(conn, files, *, defer_semantics=False):
     """Incremental reindex: only changed files."""
     ingest_batch_size()  # Reject malformed policy before writing any index rows.
@@ -1540,7 +1608,9 @@ def run_incremental(conn, files, *, defer_semantics=False):
     if not row or row[0] != note_stamp:
         marked = {r[0] for r in conn.execute(
             "SELECT DISTINCT path FROM memory_chunks WHERE source = ?", (note_paths.SOURCE,))}
-        skip_existing = {p: m for p, m in skip_existing.items() if p not in notes and p not in marked}
+        again = (notes | marked) & set(existing)
+        skip_existing = {p: m for p, m in skip_existing.items() if p not in again}
+        conn.executemany("UPDATE index_meta SET mtime = -1 WHERE path = ?", [(p,) for p in again])
         conn.execute("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('note_paths', ?)", (note_stamp,))
 
     current_paths = set()
@@ -1550,8 +1620,15 @@ def run_incremental(conn, files, *, defer_semantics=False):
 
     for filepath in files:
         cpu_checkpoint()
+        try:
+            mtime = file_mtime(filepath)
+        except FileNotFoundError:
+            continue            # gone since the folder was listed
+        except OSError as e:
+            print(f"WARN: skip {filepath}: {e}", file=sys.stderr)
+            current_paths.add(filepath)
+            continue
         current_paths.add(filepath)
-        mtime = file_mtime(filepath)
 
         if filepath in skip_existing and skip_existing[filepath] == mtime:
             skipped += 1
@@ -1584,7 +1661,7 @@ def run_incremental(conn, files, *, defer_semantics=False):
     for old_path in existing_for_cleanup:
         cpu_checkpoint()
         if old_path not in current_paths:
-            if _unreadable(old_path):
+            if _unreadable(old_path) or _note_out_of_reach(old_path, memory_system):
                 print(f"WARN: keep {old_path}: not accessible now", file=sys.stderr)
                 current_paths.add(old_path)
                 continue

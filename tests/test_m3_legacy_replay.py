@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
+os.environ["EIDETIC_LOCAL_ROUTE"] = "local"      # whatever this computer calls its route
 
 import m3_legacy_replay as replay  # noqa: E402
 import m3_recall_miner as miner  # noqa: E402

@@ -8,6 +8,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
+import os  # noqa: E402
+os.environ["EIDETIC_LOCAL_ROUTE"] = "local"      # whatever this computer calls its route
 
 import m3_judge_local_worker as worker  # noqa: E402
 from m3_judge_core import make_request  # noqa: E402

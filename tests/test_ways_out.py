@@ -50,14 +50,17 @@ class WaysOutTest(unittest.TestCase):
 
     def test_settings_are_read_under_the_name_of_the_route_too(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EIDETIC_MEMORY_SYSTEM": root}):
-            for name in ("EIDETIC_SHARED_ROOT", "EIDETIC_LOCAL_ROUTE", "EIDETIC_LOCAL_URL", "MY_ROUTE_LOCAL_URL"):
+            for name in ("EIDETIC_SHARED_ROOT", "EIDETIC_LOCAL_ROUTE", "EIDETIC_SIGNAL_LOCAL", "EIDETIC_LOCAL_URL", "MY_ROUTE_LOCAL_URL"):
                 os.environ.pop(name, None)
             self.assertFalse(os.path.exists(local_lane.shared_root()))
             self.assertEqual((local_lane.model(), local_lane.names()), ("local", ("local", "local")))
             Path(root, "local.env").write_text('EIDETIC_SHARED_ROOT="/some/where"\nEIDETIC_LOCAL_ROUTE=my-route\n')
             self.assertEqual((local_lane.model(), local_lane.names()), ("my-route/local", ("local", "my-route")))
             self.assertEqual(local_lane.shared_root(), "/some/where")
-            os.environ["EIDETIC_LOCAL_URL"] = "http://x"
+            os.environ.update(EIDETIC_LOCAL_ROUTE="", EIDETIC_SIGNAL_LOCAL="older")   # an older setup
+            Path(root, "local.env").write_text("")
+            self.assertEqual((local_lane.route(), local_lane.variable("TOKEN")), ("older", "OLDER_LOCAL_TOKEN"))
+            os.environ.update(EIDETIC_LOCAL_ROUTE="my-route", EIDETIC_LOCAL_URL="http://x")
             local_lane.use_names()
             self.assertEqual(os.environ["MY_ROUTE_LOCAL_URL"], "http://x")
 

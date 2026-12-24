@@ -119,6 +119,70 @@ class NotesTest(unittest.TestCase):
         self.assertTrue(evidence.append_event(str(self.cards / "card.md"), "confirmed"))   # a card still is one
         self.assertEqual(self.digest(), self.before)
 
+    def test_equal_headings_lose_no_text(self):
+        (self.cards / "Ideas.md").write_text("on top\n## Ideas\nbelow\n## Last\nthe end\n")
+        self.list.write_text("- foo\n- foo\n- foo (2)\n- end\n")
+        for full in (False, True):
+            conn = self.index(full)
+            self.assertEqual([r[1] for r in self.rows(conn, self.cards / "Ideas.md")], ["on top", "below", "the end"])
+            self.assertEqual([r[0] for r in self.rows(conn, self.list)], ["foo", "foo (3)", "foo (2)", "end"])
+
+    def test_an_error_keeps_the_old_rows(self):
+        self.index().close()
+        self.list.write_text(LIST + "- 2026-03-05 new\n")
+        with mock.patch.object(note_paths, "items", side_effect=ValueError):
+            self.assertEqual(len(self.rows(self.index(), self.list)), 5)
+        self.assertEqual(len(self.rows(self.index(), self.list)), 6)
+
+    def test_what_cannot_be_reached_stays_in_the_index(self):
+        self.index().close()
+        away = self.home / "bot-away"
+        os.rename(self.home / "bot", away)
+        for full in (False, True):
+            self.assertEqual(len(self.rows(self.index(full), self.list)), 5)
+        os.rename(away, self.home / "bot")
+        os.chmod(self.notes, 0)
+        self.addCleanup(os.chmod, self.notes, 0o755)
+        if not os.access(self.notes, os.R_OK):         # root reads everything
+            for full in (False, True):
+                self.assertEqual(len(self.rows(self.index(full), self.notes / "rule.md")), 1)
+        os.chmod(self.notes, 0o755)
+        os.unlink(self.notes / "rule.md")              # really deleted
+        for full in (False, True):
+            self.assertEqual(self.rows(self.index(full), self.notes / "rule.md"), [])
+
+    def test_a_changed_setting_waits_for_a_file_that_cannot_be_read(self):
+        self.index().close()
+        self.setting(self.list)
+        os.chmod(self.list, 0)
+        self.addCleanup(os.chmod, self.list, 0o644)
+        self.index().close()
+        os.chmod(self.list, 0o644)
+        self.assertIn("robot 7", self.rows(self.index(), self.list)[1][1])
+
+    def test_unreadable_settings_allow_no_write_and_drop_nothing(self):
+        self.index().close()
+        env = self.root / "local.env"
+        os.chmod(env, 0)
+        self.addCleanup(os.chmod, env, 0o644)
+        if os.access(env, os.R_OK):
+            self.skipTest("root reads everything")
+        self.assertFalse(evidence.append_event(str(self.notes / "rule.md"), "confirmed"))
+        self.assertFalse(compound.is_compound_candidate(str(self.notes / "rule.md")))
+        with self.assertRaises(OSError):
+            index_impl.collect_files(str(self.root))
+        self.assertEqual(self.digest(), self.before)
+
+    def test_a_card_that_is_a_link_to_a_note_changes_no_note(self):
+        os.symlink(self.notes / "rule.md", self.cards / "link.md")
+        self.index().close()
+        evidence.append_event(str(self.cards / "link.md"), "confirmed")
+        self.assertEqual(self.digest(), self.before)
+
+    def test_doctor_hears_of_wrong_names(self):
+        self.setting("notes:{}:{}/none:{}".format(self.list, self.home, self.notes))
+        self.assertEqual(note_paths.wrong(), ["notes", "{}/none".format(self.home)])
+
     def test_notes_do_not_stand_before_a_card_that_takes_a_lesson(self):
         for i in range(5):
             (self.notes / ("pump%d.md" % i)).write_text("teal pump teal pump\n")
@@ -129,7 +193,7 @@ class NotesTest(unittest.TestCase):
         conn = self.index()
         self.assertEqual(conn.execute("SELECT status FROM memory_chunks WHERE name = 'card'").fetchone()[0], "current")
         self.assertEqual(assemble_context.fetch_feedback(conn, 9999)[0], "")
-        self.assertNotIn("bot", assemble_context.fetch_recent(conn, 9999)[0])
+        self.assertNotIn("fence", assemble_context.fetch_recent(conn, 9999)[0])
         self.assertIn("teal", assemble_context.fetch_recent(conn, 9999)[0])
         self.assertEqual(drift_check.check_wikilink_drift(conn, {"card"}), [])
         conn.execute("UPDATE memory_chunks SET mtime = 1, last_verified = ''")
@@ -144,6 +208,7 @@ class NotesTest(unittest.TestCase):
 
     def test_what_is_a_list(self):
         self.assertIsNone(note_paths.items("text\n- a b\n- c d\n"))
+        self.assertEqual([i[2] for i in note_paths.items("- 2026-01-02 a\n- 2026-01-03 b\n")], ["2026-01-02", "2026-01-03"])
         self.assertIsNone(note_paths.items("# T\n- one\n- two\n- three\n## Part\n- four\n"))
         self.assertIsNone(note_paths.items("p\nq\nr\ns\n- one\n- two\n- three\n"))
         self.assertEqual(len(note_paths.items("- one\n- two\n\n- three\n")), 3)

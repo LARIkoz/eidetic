@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
+os.environ["EIDETIC_LOCAL_ROUTE"] = "local"      # whatever this computer calls its route
 
 import m3_judge  # noqa: E402
 

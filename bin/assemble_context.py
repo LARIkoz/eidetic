@@ -430,7 +430,7 @@ def _lead_chunk_sql(where):
                         MIN(CASE WHEN NOT {HISTORY_CHUNK_SQL} THEN c.id END),
                         MIN(c.id)) AS id
         FROM memory_chunks c
-        WHERE {where} AND IFNULL(c.source, '') != 'note-folder'
+        WHERE ({where}) AND IFNULL(c.source, '') != 'note-folder'
         GROUP BY c.path"""
 
 

@@ -12,7 +12,12 @@ All notable changes to Eidetic are documented here.
   line: 545 MB of memory with a log of 225 MB. It reads from the end now: 18 MB.
 - *The experimental route to a model of your own has a neutral name.* The worker is now `bin/m3_judge_local_worker.py`. If
   your gateway knows the route by another name than `local`, put that name into `EIDETIC_LOCAL_ROUTE`; the address and the
-  token are then also read under the earlier names of the variables.
+  token are then also read under the earlier names of the variables. A name in `EIDETIC_SIGNAL_LOCAL` goes on working.
+
+- *Fix: two sections of one file with the same heading as the file, or `A`, `A` and `A (2)`, made the rest of the file
+  disappear from the index.* Headings get a free number now, and after an error the old rows of the file stay.
+- *Fix: a full rebuild kept nothing of a file it could not read at that moment.* It takes the rows of the old index then, as the
+  hourly run already did.
 
 ## v5.16.0 (2026-12-24)
 

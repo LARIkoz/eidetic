@@ -120,8 +120,8 @@ NOTES=$(python3 -c "import sys; sys.path.insert(0,'$SCRIPT_DIR')
 import os, note_paths as n
 named = n.configured('$MEMORY_SYSTEM')
 print('|'.join(['%d %d' % (len(named), len(n.files('$MEMORY_SYSTEM', exclude=('MEMORY.md', 'BACKLOG.md'))))]
-               + [p for p in named if not (os.path.isdir(p) or p.endswith('.md')) or not os.access(p, os.R_OK)]))" 2>/dev/null)
-if [ "$BASE_MODE" = 0 ] && [ -n "$NOTES" ] && [ "${NOTES%% *}" != 0 ]; then
+               + n.wrong('$MEMORY_SYSTEM')))" 2>/dev/null)
+if [ "$BASE_MODE" = 0 ] && [ -n "$NOTES" ] && [ "$NOTES" != "0 0" ]; then
     case "$NOTES" in
         *"|"*) warn "EIDETIC_NOTE_PATHS names what cannot be read: ${NOTES#*|}" "correct the line in $MEMORY_SYSTEM/local.env" ;;
         *) ok "your own notes (EIDETIC_NOTE_PATHS): ${NOTES#* } files" ;;

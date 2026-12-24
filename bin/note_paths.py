@@ -16,11 +16,19 @@ import re
 SOURCE = "note-folder"        # memory_chunks.source of every chunk of these files
 NAMES = ("EIDETIC_NOTE_PATHS", "EIDETIC_NOTE_CUT")
 _ITEM = re.compile(r"^[-*+] +\S")
-_DATE = re.compile(r"^[-*+] +[\[(*_]*(\d{4}-\d{2}-\d{2})(?:[ T]+~?(\d{1,2}:\d{2}))?")
+_DATE = re.compile(r"^[-*+] +(?:\[[ xX]\] +)?[\[(*_]*(\d{4}-\d{2}-\d{2})(?:[ T]+~?(\d{1,2}:\d{2}))?")
+
+
+class Unreadable(OSError):
+    """local.env is there and cannot be read: nobody knows which files are the user's own."""
 
 
 def _root():
-    return os.path.expanduser(os.environ.get("EIDETIC_MEMORY_SYSTEM", "").strip() or "~/.claude/memory-system")
+    given = os.environ.get("EIDETIC_MEMORY_SYSTEM", "").strip()
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not given and os.path.exists(os.path.join(here, ".installed.json")):
+        return here
+    return os.path.expanduser(given or "~/.claude/memory-system")
 
 
 def _setting(name, memory_system=None):
@@ -34,8 +42,10 @@ def _setting(name, memory_system=None):
                     found = line.split("=", 1)[1]
                     if len(found) >= 2 and found[0] == found[-1] == '"':
                         found = found[1:-1]
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         pass
+    except OSError as exc:
+        raise Unreadable(str(exc)) from exc
     return found
 
 
@@ -48,6 +58,17 @@ def configured(memory_system=None):
             path = os.path.normpath(path)
             if path not in out:
                 out.append(path)
+    return out
+
+
+def wrong(memory_system=None):
+    """Parts of the setting that name nothing readable, for doctor.sh."""
+    out = []
+    for item in _setting(NAMES[0], memory_system).split(":"):
+        path = os.path.expanduser(item.strip())
+        if path and not (os.path.isabs(path) and os.access(path, os.R_OK)
+                         and (os.path.isdir(path) or path.endswith(".md"))):
+            out.append(item.strip())
     return out
 
 
@@ -84,8 +105,13 @@ def names(path, memory_system=None):
 def read_only(path, memory_system=None):
     """True for a file that is read only because of the setting. A card in one of Eidetic's own
     folders stays a card, also when the setting names that folder."""
-    if not names(path, memory_system):
+    if not path:
         return False
+    try:
+        if not names(path, memory_system):
+            return False
+    except Unreadable:
+        return True             # rather no write than one into a file of the user
     import index_impl
     return not index_impl.own_card(path, memory_system)
 
@@ -103,12 +129,14 @@ def cut(text, memory_system=None):
 
 
 def items(body):
-    """[(heading, text, date)] when the text is a list, else None. A list: at least three items,
-    no heading below the title, and at least half of the lines at the margin are items."""
+    """[(heading, text, date)] when the text is a list, else None. A list: at least three items
+    (or fewer, if each has a date), no heading below the title, and at least half of the lines at
+    the margin are items."""
     lines = body.split("\n")
     margin = [ln for ln in lines if ln.strip() and not ln[0].isspace()]
     count = sum(1 for ln in margin if _ITEM.match(ln))
-    if count < 3 or count * 2 < len(margin) or any(re.match(r"#{2,6} |```|~~~", ln) for ln in margin):
+    dated = count and all(_DATE.match(ln) for ln in margin if _ITEM.match(ln))
+    if (count < 3 and not dated) or count * 2 < len(margin) or any(re.match(r"#{2,6} |```|~~~", ln) for ln in margin):
         return None
     out, intro = [], []
     for ln in lines:
