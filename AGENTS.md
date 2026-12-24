@@ -1,69 +1,64 @@
 # Install Eidetic with an agent
 
-Give a coding agent (Claude Code, Codex, Cursor, …) this repo link and these steps.
-The goal: a working install where the user has knowingly picked the **three models that
-define the system** — the embedder, the cross-lingual translation backend (if any), and
-the card-extraction model — ending with a green `doctor.sh`.
+For a coding agent (Claude Code, Codex, Cursor and others) that a user asked to install Eidetic. Goal: a working
+installation whose optional parts the user knowingly chose.
 
-## Steps for the agent
+## Steps
 
-1. **Clone & enter**
+1. **Check.** You need macOS or Linux, `git`, `python3` 3.9 or newer, `sqlite3` and the folder `~/.claude`. If
+   `~/.claude/memory-system/bin/doctor.sh` exists, Eidetic is installed already: run it, show the result and stop.
+
+2. **Clone.** The installer must be run from the cloned folder.
 
    ```bash
    git clone https://github.com/LARIkoz/eidetic.git && cd eidetic
    ```
 
-2. **Ask the user the three choices** (state each default; if the user says "defaults",
-   skip to step 3 with no env — the installer applies them):
+3. **Ask the user four things.** Name the default; "defaults" is a valid answer.
 
-   - **Embedder** — `multilingual` (e5-large, ~100 languages incl. Russian, ~2.2 GB)
-     **[default]**, or `english` (bge-small-en, 384d, ~130 MB, ~5× faster, English-only).
-   - **Query translation** (cross-lingual recall, opt-in) — `off` **[default]**, `auto`,
-     `apple` (macOS 26+ on-device NMT), or `opusmt` (portable Opus-MT/CTranslate2).
-   - **Card-extraction model** (the LLM that writes memories from conversations; used only once
-     automatic capture is switched on, which it is not by default) — `sonnet`
-     (quality) **[default]**, or `haiku` (cheaper).
+   | Variable | Values | Meaning |
+   | --- | --- | --- |
+   | `EIDETIC_EMBED_ENGINE` | `mlx`, `fastembed` | `mlx` is the default on Apple Silicon with Python 3.12+ and the `multilingual` profile: it creates `~/.venvs/eidetic-mlx` and downloads a model of about 1.1 GB. `fastembed` is the default elsewhere: it installs nothing, and search works with keywords until the user adds the package, see step 5. |
+   | `EIDETIC_EMBED_PROFILE` | `multilingual` (default), `english` | the model for semantic search: about 100 languages, or English only and much smaller |
+   | `EIDETIC_QUERY_TRANSLATE` | `off` (default), `auto`, `apple`, `opusmt`, `cli` | translation of questions into the language of the notes |
+   | `EIDETIC_SIGNAL_MODEL` | `sonnet` (default), `haiku` | the model for automatic capture, used only if the user switches capture on |
 
-3. **Run the installer non-interactively** with the choices as env vars (omit any the
-   user left at default):
+4. **Install** with the answers; leave out what stays at the default.
 
    ```bash
-   EIDETIC_NONINTERACTIVE=1 \
-   EIDETIC_EMBED_PROFILE=multilingual \
-   EIDETIC_QUERY_TRANSLATE=off \
-   EIDETIC_SIGNAL_MODEL=sonnet \
-   bash install.sh
+   EIDETIC_NONINTERACTIVE=1 EIDETIC_EMBED_ENGINE=fastembed bash install.sh
    ```
 
-   `EIDETIC_NONINTERACTIVE=1` makes the install skip prompts and take exactly these
-   values (the same path CI and piped `curl | bash` installs use). The three choices are
-   written to `~/.claude/memory-system/{.embed_profile,.translate_backend,.signal_model}`.
+   `EIDETIC_NONINTERACTIVE=1` suppresses the questions. With `apple`, or `auto` on macOS, the installer may ask for a
+   language pack that only the user can add: System Settings → General → Translation Languages. Pass that on. Without the
+   pack search still works.
 
-4. **If the user chose `apple` (or `auto` on macOS):** the Russian language pack is a
-   one-time **GUI-only** download that cannot be scripted — the installer prints this, and
-   you must relay it:
+5. **Semantic search with `fastembed`,** only if the user wants it; needs Python 3.10 or newer and a download of about
+   2 GB:
 
-   > System Settings → General → Translation Languages → add **Russian** (~tens of MB).
+   ```bash
+   python3 -m venv ~/.venvs/eidetic-mlx
+   ~/.venvs/eidetic-mlx/bin/pip install 'fastembed==0.8.0'
+   ~/.claude/memory-system/bin/index.sh --full
+   ```
 
-   Until it's installed, `apple`/`auto` fail open to opusmt/cli/native — search still works.
-
-5. **Verify** — run the doctor and report the verdict to the user:
+6. **Check the result** and report it:
 
    ```bash
    bash ~/.claude/memory-system/bin/doctor.sh
    ```
 
-   A healthy install ends `VERDICT: ✅ healthy`. The doctor's **functional canary**
-   (`embed → vector → search`) proves the chosen embedder actually embeds and ranks; the
-   **Models — who does what** section shows all three choices; the **Apple translation
-   pack** line confirms the language pack when `apple` is in play.
+   There must be no line with ❌. `VERDICT: ⚠️ degraded` with hints about `fastembed` and the vault export is normal for an
+   installation without these two options. "0 memory files found" is normal where Claude Code has not kept any notes yet. With semantic search the section "Functional canary" must show ✅.
 
-## Notes
+7. **Tell the user:** a new Claude Code session gets the context by itself; `/memory-recall <question>` searches; automatic
+   capture from conversations is off and `bash ~/.claude/memory-system/bin/maintenance.sh capture on` switches it on;
+   how to remove everything is in [docs/settings.md](docs/settings.md#remove-eidetic).
 
-- **One command also works without an agent:** `git clone … && cd eidetic && bash install.sh`
-  prompts interactively on a TTY (enter = default for each of the three).
-- **Optional semantic search** needs fastembed: `python3 -m pip install --user fastembed`.
-  Without it, Eidetic runs FTS keyword search only (the canary skips cleanly).
-- **Change a choice later:** write the new value to the matching config file
-  (`.embed_profile` / `.translate_backend` / `.signal_model`); for the embedder, then run
-  `bin/index.sh --full` to rebuild vectors under the new model.
+## Rules
+
+- Do not switch capture on and do not install optional packages without the user's word.
+- Change a choice later by running `install.sh` again with the variable. After a change of the embedder run
+  `~/.claude/memory-system/bin/index.sh --full`.
+- For agents other than Claude Code add the [MCP server](docs/settings.md#other-agents-mcp).
+- To work on the code of this repository, read [CLAUDE.md](CLAUDE.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

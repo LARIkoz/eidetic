@@ -1,4 +1,7 @@
-# Shared resource budget
+# Resource budget
+
+In short: Eidetic keeps its average use of processor and graphics below about 20 %, however many sessions are open. To
+change that, see [Configuration](#configuration).
 
 Eidetic defaults to a cooperative **20% CPU / 20% GPU average budget**. A user
 may run many agent sessions and topic bases; they share one budget rather than

@@ -567,7 +567,7 @@ Karpathy [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519
 
 ## v4.0.0 (2026-05-23)
 
-- **Obsidian vault export** -- `eidetic export-vault ~/my-vault/`
+- **Obsidian vault export** -- `bash ~/.claude/memory-system/bin/export-vault.sh ~/my-vault/`
 - Quality gate: filters 500+ files down to ~120 validated knowledge notes
 - Template formatting: Rule Cards, Status Cards, Quick References, Profile Cards + passthrough fallback
 - Wikilink resolution: links verified against export set, dangling stripped, auto-aliases

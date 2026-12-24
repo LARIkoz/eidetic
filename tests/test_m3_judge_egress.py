@@ -33,10 +33,10 @@ class ExternalJudgeEgressTest(unittest.TestCase):
 
     def test_only_redacted_text_is_sent_and_gate_still_passes(self):
         claim = "The deploy key owner is ops@example.com (token sk-ant-api03-abcdefghijklmnopqrstuvwx)."
-        spans = ["the deploy key lives at ops@example.com on the build host 100.104.99.58"]
+        spans = ["the deploy key lives at ops@example.com on the build host 192.0.2.10"]
         status = m3_judge.verdict(claim, spans)
         sent = "\n".join(self.fake.users)
-        for leaked in ("ops@example.com", "sk-ant-api03", "100.104.99.58"):
+        for leaked in ("ops@example.com", "sk-ant-api03", "192.0.2.10"):
             self.assertNotIn(leaked, sent)
         self.assertIn("[REDACTED-EMAIL]", sent)
         self.assertEqual(status, "entailed")

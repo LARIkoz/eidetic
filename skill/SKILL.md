@@ -21,6 +21,8 @@ Run the search command with a natural language query:
 - `--type feedback|project|user|reference|code` — filter by memory type
 - `--json` — legacy JSON list output for compatibility
 - `--json-object` — structured agent output with `no_confident_results`
+- `--full` — show text snippets when a broad query prints only a short list
+- `--detail <detail_id>` — the whole text of one result
 
 ### Examples
 
@@ -47,11 +49,11 @@ Run the search command with a natural language query:
 
 Each result shows:
 
-- Score (compound: FTS5 rank × evidence × source × freshness)
+- Score (match × evidence × source × freshness × status)
 - Confidence and confidence reason
 - Card kind, lifecycle status, and supersession fields
 - Drift findings when a memory is stale or otherwise suspect
-- File path
+- Detail id and file path
 - Memory name and type
 - Section heading
 - 200-char snippet

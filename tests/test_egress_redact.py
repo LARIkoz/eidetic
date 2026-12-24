@@ -33,7 +33,7 @@ class RedactTest(unittest.TestCase):
         self.check("mail someone.name@gmail.com now", "someone.name", "EMAIL")
         self.check("call +7 912 345-67-89", "345-67-89", "PHONE")
         self.check("card 4111 1111 1111 1111", "4111 1111", "CARD")
-        self.check("ssh 100.104.99.58", "100.104.99.58", "IP")
+        self.check("ssh 192.0.2.10", "192.0.2.10", "IP")
         self.assertEqual(egress_redact.redact("/Users/alice/Documents/x"), "/Users/user/Documents/x")
 
     def test_ordinary_text_survives(self):

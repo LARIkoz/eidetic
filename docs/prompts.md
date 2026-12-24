@@ -19,18 +19,11 @@ Install Eidetic — long-term memory for an AI coding agent — if it isn't alre
    bash ~/.claude/memory-system/bin/doctor.sh, show the status, and do NOT reinstall.
 2. If not installed: clone https://github.com/LARIkoz/eidetic.git and follow AGENTS.md in
    the repo (the step-by-step agent install guide).
-3. Three model choices (ask me, or take the defaults):
-     - embedder: multilingual (e5-large, ~100 languages) [default] OR english
-       (bge-small-en, ~5x faster, English-only)
-     - query translation: off [default] / auto / apple (macOS 26 on-device) / opusmt
-     - card-extraction model: sonnet (quality) [default] OR haiku (cheaper)
-4. IMPORTANT: install.sh installs the CORE only (FTS keyword search). For semantic /
-   cross-lingual search, run  pip install fastembed  (~2.2 GB e5 model downloads on the
-   first index). Without it you get keyword search only.
-5. Finish by running  bash ~/.claude/memory-system/bin/doctor.sh  — show what is green and
-   which tiers are active. On Claude Code, memory then auto-injects every session
-   (install.sh wires the SessionStart/Stop hooks). Tell me that automatic capture from
-   conversations is off by default, and the one line that switches it on.
+3. Ask me the questions listed there, or take the defaults. Tell me before anything large is
+   downloaded: semantic search needs a model of 1 to 2 GB, keyword search needs nothing.
+4. Finish by running  bash ~/.claude/memory-system/bin/doctor.sh  and explain the result.
+   Tell me that automatic capture from conversations is off by default, and the one line
+   that switches it on.
 ```
 
 → Full install reference: **[AGENTS.md](../AGENTS.md)**.
@@ -57,7 +50,7 @@ This is a PULL base (a separate corpus, NOT my personal memory). Follow the cont
              - RAW pages, not distilled "fact-cards" — no LLM auto-extraction (it drops the
                source and hallucinates facts not in the text).
 3. index:  python3 ~/.claude/memory-system/bin/base.py index <name>
-4. verify: python3 ~/.claude/memory-system/bin/base.py doctor <name>   (must print "ok";
+4. verify: python3 ~/.claude/memory-system/bin/base.py doctor <name>   (must report "ok", or "skip" without semantic search;
            spot-check 2-3 queries return the right page)
 5. Show me the result and say it's ready to attach. Do NOT attach — that's a separate step,
    run inside the project that needs the base.
@@ -79,7 +72,7 @@ Attach the Eidetic base "<name>" to this project (I'm in the project root):
 
 This writes the base's MCP server into the project's .mcp.json. You'll then have the tools
 <name>_search / <name>_search_detail / <name>_serendipity / <name>_add. Verify with
-claude mcp list. Detach later with  claude mcp remove <name>.
+claude mcp list. Detach later with  claude mcp remove <name> -s project.
 ```
 
 → Attach mechanics + per-base tools: **[docs/topic-bases.md](topic-bases.md#attach-it-where-you-need-it)**.
@@ -87,5 +80,5 @@ claude mcp list. Detach later with  claude mcp remove <name>.
 ---
 
 > **One base, many projects.** Build a base once (prompt 2), attach it wherever it's needed
-> (prompt 3). A base is its own git repo outside the eidetic tree — your corpora stay private
-> even though Eidetic itself is public.
+> (prompt 3). A base is its own folder outside the eidetic tree, with a `.gitignore` in case you
+> want to make it a git repository.

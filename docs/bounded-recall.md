@@ -1,10 +1,8 @@
 # Bounded recall and index maintenance
 
-The October 7 outage left lexical handoff rows committed while an indexer loaded
-an ONNX model under both the index lock and the shared compute lock. Searches
-also waited on the shared lock in their final CPU-accounting checkpoint.
+For developers: how search and indexing stay responsive when a model is slow, missing or busy.
 
-Search now retains a model-free lexical answer first. Optional translation,
+Search retains a model-free lexical answer first. Optional translation,
 vector retrieval and reranking run in an isolated process group with a 30-second
 wall deadline (`EIDETIC_SEARCH_TIMEOUT`, finite, positive, at most 300 seconds).
 Timeout/failure returns lexical results with `retrieval_mode=lexical` and an
@@ -55,7 +53,7 @@ update keep one asynchronous Stop hook and preserve unrelated hooks. Timeouts of
 requested vector refresh preserve the prior vector error and report incomplete
 progress; only a successful refresh clears the failure marker.
 
-## Cancellation and review follow-up
+## Cancellation
 
 A separate process-group guard enforces the worker deadline even if its calling
 supervisor receives SIGKILL. Supervisor SIGTERM is handled cooperatively.
@@ -79,15 +77,13 @@ is committed with that debt. No ledger truncation or state reset is performed.
 
 The bounded workflow covers ordinary recall and incremental maintenance. An
 explicit full vector rebuild remains an operator maintenance operation, outside
-these interactive deadlines. The inherited M1/M2 hooks still suppress some
-non-budget errors; this patch detects budget deferrals and escaping exceptions,
-not every historical fail-open path. That limitation is separate from the fixed
-lock starvation and retained in the repair report.
+these interactive deadlines. The M1/M2 hooks still suppress some
+non-budget errors; the worker detects budget deferrals and escaping exceptions,
+not every historical fail-open path.
 
 ## Resumable vector catch-up
 
-Incremental vector writes now commit each configured compute microbatch (one
+Incremental vector writes commit each configured compute microbatch (one
 chunk under the default budget), rather than waiting for 64 chunks. Interruption
 preserves completed vectors and the next run embeds only the remaining suffix.
-A focused regression proves commit, interruption, and resume. Full rebuild
-atomicity is unchanged; this is an incremental progress fix.
+A full rebuild is one transaction.

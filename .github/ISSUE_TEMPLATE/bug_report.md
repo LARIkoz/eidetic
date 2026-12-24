@@ -16,10 +16,12 @@ labels: bug
 
 ## Environment
 
-- OS:
-- Claude Code version:
-- Health check output:
+- macOS or Linux, version:
+- Claude Code version (or other agent):
+- `python3 --version`:
+- Output of `bash ~/.claude/memory-system/bin/doctor.sh` (look through it first: it contains your user name in paths and
+  can contain names of your notes):
 
 ```
-~/.claude/memory-system/bin/health.sh
+
 ```

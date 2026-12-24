@@ -1,4 +1,7 @@
-# Topic bases — attachable knowledge-bases alongside your memory
+# Topic bases: a reference library you attach to a project
+
+`eidetic-base` in the commands below is an alias for `python3 ~/.claude/memory-system/bin/base.py`, see
+[The CLI](#the-cli).
 
 Eidetic is your **PUSH** memory: it auto-injects relevant cards into _every_ Claude
 Code session from your own work (projects, agent-memory, skills). That's exactly what
@@ -28,7 +31,7 @@ work dirs and the content auto-injects into unrelated sessions.
 
 A base is its **own git repo** (e.g. `~/eidetic-bases/<name>-base/`), versioned and portable.
 
-- **All bases share one root, OUTSIDE any project tree.** `eidetic base init <name>`
+- **All bases share one root, OUTSIDE any project tree.** `eidetic-base init <name>`
   scaffolds `<root>/<name>-base/`, where `<root>` is `$EIDETIC_BASES_DIR` if set, else
   `~/eidetic-bases/` — **never the current working directory**. That keeps a base from
   landing loose inside whatever project you happen to be in. Point `EIDETIC_BASES_DIR` at
@@ -120,7 +123,7 @@ claude mcp add <name> -s project \
   -- python3 /path/to/eidetic/mcp_server.py
 ```
 
-- **Turnkey:** `eidetic base attach <name> --scope project` prints this exact line for you
+- **Turnkey:** `eidetic-base attach <name> --scope project` prints this exact line for you
   (add `--run` to execute it) — no need to hand-write it.
 - `-s project` → written to that repo's `.mcp.json` — available **only** there (and
   shareable with the team via the repo). `-s user` → global.
@@ -173,17 +176,14 @@ A base is a **coherent knowledge domain you attach as a unit**.
 
 ## The CLI
 
-The CLI is **`bin/base.py`** in your eidetic install (the dir that holds `mcp_server.py`,
-e.g. `~/.claude/memory-system`). There is no `eidetic` binary on `PATH` yet — call it
-directly, or alias it once:
+The program is `bin/base.py` in the Eidetic installation. An alias saves typing:
 
 ```bash
-python3 ~/.claude/memory-system/bin/base.py <cmd> …      # direct
-alias eidetic-base='python3 ~/.claude/memory-system/bin/base.py'   # then: eidetic-base init acme …
+alias eidetic-base='python3 ~/.claude/memory-system/bin/base.py'
+eidetic-base list
 ```
 
-> This guide and the tool's own messages write `eidetic base <cmd>` for readability — it
-> means exactly `base.py <cmd>` (`eidetic-base <cmd>` with the alias above).
+Its own messages say `eidetic base <cmd>`. There is no program of that name; it means `eidetic-base <cmd>`.
 
 | `<cmd>`                                                          | What it does                                                                                                                                                                                  |
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -202,17 +202,17 @@ A base is resolved by its **registered name** _or_ by **path** (any dir containi
 
 Hand an agent a source plus this contract. Every step is a real command from the table above.
 
-1. **Init** — `eidetic base init <name>` → `~/eidetic-bases/<name>-base/` (or
+1. **Init** — `eidetic-base init <name>` → `~/eidetic-bases/<name>-base/` (or
    `$EIDETIC_BASES_DIR`). Never inside the consuming project; never inside the eidetic repo.
 2. **Ingest** — scrape the source yourself, convert to clean Markdown (**format conversion,
    not translation** — keep the source language), and write pages into `docs/` per the
    **Storage model** above: one readable page per unit, split a book by chapter and an API
    by endpoint, always a `HOME.md` hub with `[[cross-links]]`. **Raw pages, not distilled
    fact-cards** — no LLM auto-extraction (lossy, hallucinates, drops the source).
-3. **Index** — `eidetic base index <name>` (full: FTS + vectors).
-4. **Verify** — `eidetic base doctor <name>` must report `ok`; spot-check 2–3 real queries
+3. **Index** — `eidetic-base index <name>` (full: FTS + vectors).
+4. **Verify** — `eidetic-base doctor <name>` must report `ok`; spot-check 2–3 real queries
    return the right page.
-5. **Attach** — `eidetic base attach <name> --scope project` (run inside the project that
+5. **Attach** — `eidetic-base attach <name> --scope project` (run inside the project that
    needs it), exposing `<name>_search` / `<name>_search_detail` / `<name>_serendipity` /
    `<name>_add`.
 

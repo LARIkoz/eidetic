@@ -1,6 +1,6 @@
 # ADR 0004: Keep durable ingestion Core-owned and receipt-driven
 
-- Status: Accepted
+- Status: Accepted; not implemented as of v5.14.0 (there is no ingestion worker and no write command)
 - Date: 2026-07-14
 - Owners: Eidetic Core maintainers
 - Decision scope: durable external ingestion, write authority, recovery, and
@@ -32,7 +32,7 @@ admissibility and durable commit, what makes a submission idempotent, and what
 evidence lets a connector checkpoint safely after an ambiguous failure.
 
 This ADR refines the future-ingestion sketch in ADR 0003,
-`core-sdk-contract-v1.md`, and `core-sdk-ownership.md`. It does not change the
+`core-sdk-contract-v1.md`, and the ownership inventory of that time. It does not change the
 already shipped `eidetic.engine` protocol.
 
 ## Decision
@@ -163,10 +163,9 @@ curation, topic-base, direct importer, and external writer path. An all-or-
 nothing multi-target document transaction, or ingestion into a target shared
 with uncoordinated writers, requires a separate decision and recovery proof.
 
-The companion contract and writer inventory are:
-
-- `docs/eidetic-llm-wiki-ingestion/book-manifest-contract.md`; and
-- `docs/eidetic-llm-wiki-ingestion/writer-inventory.md`.
+The planning papers for this are no longer maintained; they are kept in the
+archive: [book manifest contract](../archive/eidetic-llm-wiki-ingestion/book-manifest-contract.md)
+and [writer inventory](../archive/eidetic-llm-wiki-ingestion/writer-inventory.md).
 
 ### Validate, preview, and submit authority
 

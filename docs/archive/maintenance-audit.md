@@ -21,7 +21,7 @@ cleanup, ledger reset, model change, or destructive vector rebuild is required.
 | M3 tests run after the default route changed | Old SDK stubs missed the local transport and could call a real service | Tests stub the actual local transport and assert pinned local mining with failover disabled |
 
 Since v5.14.0 hooks and the updater only ask for a run: `bin/maintenance_runner.py`
-does the work once per machine (see [bounded recall](bounded-recall.md)), and the
+does the work once per machine (see [bounded recall](../bounded-recall.md)), and the
 rows above about hooks describe the state of 2026-10-07.
 
 Install and update share `bin/maintenance_hooks.py`. Optional maintenance retains
@@ -58,8 +58,8 @@ MLX bootstrap test.
 
 Model-free regression success does not establish full semantic coverage. Live
 validation must separately check canonical recall, the backlog, aligned vector
-coverage and the selected production engine. See [bounded recall](bounded-recall.md)
-and [resource budget](resource-budget.md) for the operational contract.
+coverage and the selected production engine. See [bounded recall](../bounded-recall.md)
+and [resource budget](../resource-budget.md) for the operational contract.
 
 ## Remaining limits
 

@@ -1,14 +1,20 @@
-# Eidetic Memory Schema
+# The note format
 
-The contract every memory card follows. Karpathy's "LLM Wiki" insight: _the
-schema is the maintenance contract_ — the LLM keeps the wiki consistent only if
-the shape is explicit. This is that shape. Values here are the single source of
-truth; they mirror `bin/constants.py` and `bin/drift_check.py`.
+A note (the code calls it a card) is one Markdown file: a head between two lines `---`, then the text. One fact, or one
+answer, per file. If this page and the code differ, the code is right: `bin/constants.py`, `bin/drift_check.py` and
+`bin/index_impl.py`.
 
-A card is one Markdown file: YAML frontmatter + body. One fact (or one
-synthesized answer) per file.
+The shortest useful head:
 
-## Frontmatter
+```yaml
+---
+name: use-real-db-in-tests
+description: Tests run against a real database, never a mock
+type: feedback
+---
+```
+
+## All fields
 
 ```yaml
 ---
@@ -17,25 +23,30 @@ description: "one-line searchable hook" # used for recall relevance + MOC
 type: project # user | feedback | project | reference
 card_kind: synthesis # optional; inferred if absent (see below)
 evidence: observed # validated | observed | hypothesis
-source: agent-extracted # user-explicit | agent-extracted | system-generated
-last_verified: 2026-06-18 # YYYY-MM-DD; drives age drift
+source: agent-extracted # user-explicit (default) | agent-extracted | system-generated | imported
+last_verified: 2026-06-18 # YYYY-MM-DD; drives age; without it the file date counts
 status: current # optional; inferred if absent
 superseded_by: other-card-name # optional; sets status=superseded
+supersedes: older-card-name # optional; marks the OTHER card as superseded
+contradicts: other-card-name # optional; lowers the OTHER card's rank
 ---
 ```
 
-`name` + `description` are required for recall. The rest default sanely.
+`name` and `description` make a card easy to find. The rest have defaults: a card without
+`source` counts as written by you, a card without `evidence` as `observed`.
 Nested `metadata:` blocks (`metadata: { type: ... }`) are also accepted by the
 indexer for back-compat, but flat keys are canonical.
 
 ## `type` — the 4 buckets
 
-| type        | meaning                                | vault folder  | age drift |
-| ----------- | -------------------------------------- | ------------- | --------- |
-| `user`      | who the user is (profile, preferences) | `profile/`    | 180 d     |
-| `feedback`  | how the agent should work (rules)      | `rules/`      | timeless  |
-| `project`   | ongoing work, goals, findings          | `projects/`   | 30 d      |
-| `reference` | pointers to external/durable knowledge | `references/` | 90 d      |
+| type        | meaning                                | vault folder  |
+| ----------- | -------------------------------------- | ------------- |
+| `user`      | who the user is (profile, preferences) | `profile/`    |
+| `feedback`  | how the agent should work (rules)      | `rules/`      |
+| `project`   | ongoing work, goals, findings          | `projects/`   |
+| `reference` | pointers to external/durable knowledge | `references/` |
+
+How fast a card ages depends on its `card_kind`, which is inferred when absent.
 
 ## `card_kind` — the knowledge type
 
@@ -64,17 +75,16 @@ Surfaced to the agent in injected context and used for per-kind age drift.
 
 `concept` and `entity` are **explicit-only** by design: inferring "this card is
 about an entity" from prose is high false-positive (the same reason regex path
-extraction was killed). The importer (Wave 1) and authors set them explicitly.
+extraction was dropped). Authors set them explicitly.
 
 ## Ranking weights
 
-Compound weight = `evidence_weight × source_weight × drift_penalty`
-(`bin/assemble_context.py:compound_weight`). Higher = ranked higher in recall.
+The weights multiply; [How it works](how-it-works.md#ranking) shows the whole formula.
 
 ```
 EVIDENCE_WEIGHTS = { validated: 1.0, observed: 0.7, hypothesis: 0.4 }
 SOURCE_WEIGHTS   = { user-explicit: 1.0, agent-extracted: 0.5, system-generated: 0.3, imported: 0.3 }
-DRIFT_PENALTIES  = { broken_wikilink: 0.8, age_stale: 0.5, confidence_escalation: 0.3 }
+DRIFT_PENALTIES  = { broken_wikilink: 0.8, age_stale: 0.5, confidence_escalation: 0.3, contradicted: 0.4 }
 ```
 
 `source: agent-extracted = 0.5` is the **self-referential discount** — the
@@ -87,38 +97,28 @@ user-implicit source); that is deliberate and must not be folded into the
 
 - **status** — `current` (default) → `superseded` / `deprecated` / `obsolete` /
   `archived` / `resolved` / `fixed`. Inactive statuses are de-ranked, not
-  deleted. Inferred from `superseded_by:` or name/description terms.
-- **drift** (`bin/drift_check.py`) — three signals penalize stale cards:
+  deleted. Set by `status:`, by `superseded_by:`, or by another card's `supersedes:`.
+- **drift** (`bin/drift_check.py`) — four signals penalize stale cards:
   `broken_wikilink` (a `[[link]]` whose target left the index), `age_stale`
   (`last_verified` older than the kind/type threshold, and `evidence != hypothesis`),
-  `confidence_escalation` (3+ agent-extracted updates, 0 user-explicit).
+  `confidence_escalation` (3+ agent-extracted updates, 0 user-explicit),
+  `contradicted` (another card declares `contradicts:` this one).
 - **compounding** — a re-touched topic appends to the card's `## History`
   section rather than creating a duplicate. `last_verified` is _not_ bumped on a
   compound (it tracks human/explicit verification, not churn).
 
-## Write paths
+## How notes are written
 
-Four ways a card is created or updated. All converge on this schema.
+1. **By you or by Claude Code.** A `.md` file in `~/.claude/projects/<project>/memory/`.
+2. **By `bin/remember.py "<title>"`.** Files a whole answer from standard input as one card (`card_kind: synthesis`
+   unless `--kind` says otherwise). The same title in the same project appends `## Update <date>`; a new card gets
+   `## Related` links to its neighbours. Other options: `remember.py --help`.
+3. **By [automatic capture](settings.md#automatic-capture)**, off by default. `hooks/session-signals.sh` extracts lines that
+   start with `Decision:`, `Rule:`, `Worked:`, `Failed:` or `Knowledge:`, and `bin/compound.py` appends each to the
+   `## History` of a matching card or to `signals/<date>.md`. These carry `source: agent-extracted`.
 
-1. **Author (agent) Write** — the agent writes a `.md` directly per the harness
-   memory instructions. Used for durable facts/feedback/profile.
-2. **Stop-hook auto-capture** — `hooks/session-signals.sh` extracts
-   `Decision:/Rule:/Worked:/Failed:/Knowledge:` lines from the session, then
-   `bin/compound.py` does search-before-write: append to a matching card's
-   `## History`, else a new `signals/<date>.md`. Source = `agent-extracted`.
-3. **Promotion** — `bin/remember.py "<title>"` files a full synthesized answer
-   as one typed page (default `card_kind: synthesis`), with dedup: a re-promote
-   appends a `## Update <date>` section instead of duplicating, and new pages get
-   `## Related` wikilinks to neighbours.
-4. **Importer** _(Wave 1)_ — an external source (file/url/pdf/video) → extraction
-   cards → this schema, with `source: imported` (the low-trust tier — `0.3` in
-   `SOURCE_WEIGHTS`, below `agent-extracted`, so imported third-party content never
-   outranks our own knowledge) and a provenance span.
-
-Every non-author write also appends a line to the greppable op-log
-(`<memory-system>/log.md`) via `bin/oplog.py`:
+Paths 2 and 3 also add a line to `~/.claude/memory-system/log.md`:
 
 ```
-grep '^## \[' log.md     # the whole timeline
-grep -A3 promote log.md  # every promote with its detail
+grep '^## \[' ~/.claude/memory-system/log.md     # the whole timeline
 ```

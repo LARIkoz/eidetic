@@ -1,17 +1,19 @@
-# Eidetic Memory System
+# Vocabulary of the code
 
-Personal memory engine: markdown cards in `/memory/`, indexed + injected into agent sessions.
-The M3 loop auto-files usage-proven knowledge back into the store, gated by an entailment judge.
+Words used in the code, the tests and the design decisions. The guides for users say "note" where the code says "card".
 
-## Language
+The words around M3 (acquisition, miner, producer, judge) belong to an experimental layer that is off by default and
+partly needs services outside this repository.
+
+## Terms
 
 **Memory card**:
-One markdown file in `/memory/` holding one fact. The store's only unit — "wiki pages" filed
-by M3 are memory cards too; there is one store with two writers (the agent by hand, M3 automatically).
+One Markdown file in a `memory/` folder holding one fact. The store's only unit: pages filed by M3 are
+memory cards too.
 _Avoid_: wiki page (as if a separate store), note
 
 **Acquisition**:
-NEW knowledge entering the store. Today this is the agent's manual card-writing habit; M3 v3
+New knowledge entering the store, by hand, by automatic capture (opt-in), or by M3 v3, which
 adds transcript-grounded auto-acquisition (see [ADR-0001](docs/adr/0001-transcript-grounded-acquisition.md)).
 _Avoid_: capture, mining (when consolidation is meant)
 

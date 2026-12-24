@@ -1,0 +1,271 @@
+# Settings
+
+Everything here is optional. The commands use the default folder `~/.claude/memory-system`.
+
+- [Where settings live](#where-settings-live)
+- [Semantic search](#semantic-search)
+- [Automatic capture](#automatic-capture)
+- [Query translation](#query-translation)
+- [Code search](#code-search)
+- [Obsidian export](#obsidian-export)
+- [Other agents (MCP)](#other-agents-mcp)
+- [Background work](#background-work)
+- [Size of the session context](#size-of-the-session-context)
+- [Local logs](#local-logs)
+- [Check, update, rebuild](#check-update-rebuild)
+- [Remove Eidetic](#remove-eidetic)
+- [Experimental layers](#experimental-layers)
+
+## Where settings live
+
+Settings are variables that begin with `EIDETIC_`. Put them, one per line, into `~/.claude/memory-system/local.env`:
+
+```
+EIDETIC_VAULT_DIR=/Users/you/notes/eidetic
+EIDETIC_VECTOR_QUIET=09:00-18:00
+```
+
+An update does not touch this file. The session-start hook and the background process read it. A search you start by hand
+reads only its own environment and the small files that the installer writes: `.embed_profile`, `.embed_engine`,
+`.translate_backend` and `.signal_model`. To change one of those four, run `install.sh` again with the variable named
+below, or write the new value into the file.
+
+## Semantic search
+
+Keyword search needs the same words in the query and in the note. Semantic search also finds a note by its meaning, and a
+note written in another language. It needs a local model:
+
+| Profile                  | Model                 | Languages | Download     |
+| ------------------------ | --------------------- | --------- | ------------ |
+| `multilingual` (default) | multilingual-e5-large | about 100 | about 2 GB, on Apple Silicon 1.1 GB |
+| `english`                | bge-small-en-v1.5     | English   | about 130 MB |
+
+**Mac with Apple Silicon, Python 3.12 or newer.** The installer sets this up by default. It creates a Python environment
+in `~/.venvs/eidetic-mlx`, downloads the model and computes the first vectors. To install without it:
+
+```bash
+EIDETIC_EMBED_ENGINE=fastembed bash install.sh
+```
+
+To add it later, run `EIDETIC_EMBED_PROFILE=multilingual EIDETIC_EMBED_ENGINE=mlx bash install.sh` in the cloned
+repository. The engine `mlx` works only with the multilingual model.
+
+**Linux, and other Macs.** Install the package `fastembed`; it needs Python 3.10 or newer. Eidetic's scripts use the
+environment `~/.venvs/eidetic-mlx` whenever it exists, whatever is installed in it, so this works without touching the
+Python of your system:
+
+```bash
+python3 -m venv ~/.venvs/eidetic-mlx
+~/.venvs/eidetic-mlx/bin/pip install 'fastembed==0.8.0'
+~/.claude/memory-system/bin/index.sh --full
+```
+
+The last command downloads the model to `~/.cache/fastembed` and computes the vectors. For many notes this takes a while,
+because Eidetic limits itself to about 20 % of the processor ([resource budget](resource-budget.md)). For the smaller
+English model run `EIDETIC_EMBED_PROFILE=english bash install.sh` first.
+
+Keep the version `0.8.0`: another version can compute different vectors, and Eidetic then falls back to keyword search
+until you rebuild the index.
+
+If the model is missing or does not answer in time, a search returns keyword results. Right after heavy work, such as
+the first indexing or several searches in a row, a search can also stop with `work deferred; retry recall later`: Eidetic
+is then keeping to its [resource budget](resource-budget.md). Try again a little later.
+
+## Automatic capture
+
+Off by default. With capture on, a background process looks at conversations that have new text, about once an hour and
+one at a time. A model picks out decisions, rules, lessons and facts. Each one is added to a note on the same subject in
+the same project, or to the file of the day in `signals/`. Such notes carry `source: agent-extracted` and count half as
+much as notes without that mark.
+
+```bash
+bash ~/.claude/memory-system/bin/maintenance.sh capture          # shows on or off
+bash ~/.claude/memory-system/bin/maintenance.sh capture on
+bash ~/.claude/memory-system/bin/maintenance.sh capture off
+```
+
+Excerpts of the conversation go to the model of your own command-line tool: `claude` first, `codex` if Claude gives no
+usable answer. A long conversation takes several requests. They count against your plan.
+
+- `EIDETIC_SIGNAL_MODEL=haiku bash install.sh` selects the cheaper Claude model; the default is `sonnet`.
+- `EIDETIC_SIGNAL_DELAY` sets how many seconds a conversation waits before it is read (3600).
+- An empty file `~/.claude/memory-system/.signals-off` stops capture whatever else is set.
+
+## Query translation
+
+For notes in English and questions in another script (Russian, Arabic, Chinese, Japanese, Korean). Eidetic searches with
+the original and with the translation and merges both. Off by default. Choose with
+`EIDETIC_QUERY_TRANSLATE=<value> bash install.sh`:
+
+| Value    | What translates                        | What it needs                                                                                                           |
+| -------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `apple`  | macOS, on the device                   | macOS 26 or newer, Xcode command line tools, the language added under System Settings → General → Translation Languages |
+| `opusmt` | a local model, Russian to English only | `ctranslate2`, `sentencepiece` and `huggingface_hub` in the same environment                                            |
+| `cli`    | the `codex` command                    | an account; the query is sent to the provider                                                                           |
+| `auto`   | the first of these that is available   | sends the query to a provider if only `cli` is available                                                                |
+| `off`    | nothing                                |                                                                                                                         |
+
+If a translator fails, the search goes on without it.
+
+## Code search
+
+With tree-sitter installed, each session start indexes the functions and classes of the current project (`.py`, `.js`,
+`.ts`, `.tsx`, `.sh`). They then appear in search results; `search.sh "rate limit" --type code` shows only code.
+
+```bash
+python3 -m venv ~/.venvs/eidetic-mlx     # only if the environment does not exist yet
+~/.venvs/eidetic-mlx/bin/pip install tree-sitter tree-sitter-python tree-sitter-javascript tree-sitter-bash
+```
+
+Add `tree-sitter-typescript` for TypeScript.
+
+## Obsidian export
+
+```bash
+bash ~/.claude/memory-system/bin/export-vault.sh --no-polish              # to ~/Documents/eidetic-vault/
+bash ~/.claude/memory-system/bin/export-vault.sh ~/my-vault --no-polish   # to another folder
+```
+
+The vault is a copy for reading: a start page, one folder per type of note, links between notes. Eidetic never reads it
+back, so changes made in the vault are lost. The target must be a new folder or one that Eidetic made. On a Mac with
+Obsidian the vault is also opened there; `--no-open` prevents that.
+
+Without `--no-polish` the script sends each note to Claude to be rewritten for easier reading, if it finds a program
+called `claude-batch`. That program is not part of Eidetic.
+
+For a regular export set `EIDETIC_VAULT_DIR` in `local.env`. The background process then exports at most once an hour,
+only after a change and without any model. On macOS choose a folder outside Documents and Desktop, because macOS asks for
+permission when a background program opens those.
+
+## Other agents (MCP)
+
+Any agent that speaks MCP can search the same notes through the bundled server. Write the full path; most programs do
+not expand `~`:
+
+```json
+{
+  "mcpServers": {
+    "eidetic": {
+      "command": "python3",
+      "args": ["/Users/you/.claude/memory-system/mcp_server.py"]
+    }
+  }
+}
+```
+
+If you use semantic search, put `/Users/you/.venvs/eidetic-mlx/bin/python3` in place of `python3`.
+
+The tools are `memory_search`, `memory_search_detail`, `memory_serendipity` (connections to other projects),
+`memory_health`, `memory_reindex`, `memory_lint` and `export_vault`. There is no tool for writing notes; use
+[`remember.py`](MEMORY-SCHEMA.md#how-notes-are-written). An agent should respect the field `no_confident_results`: when
+it is true, the results are guesses.
+
+Context at session start works only in Claude Code, because it uses Claude Code's hooks. The installer needs the folder
+`~/.claude`; without Claude Code, create it yourself.
+
+## Background work
+
+One process per machine does all background work. On macOS a LaunchAgent starts it every 5 minutes. On Linux, and with
+`EIDETIC_SCHEDULER=hooks` set before the installation, a hook starts it when it has not run for 15 minutes.
+
+```bash
+bash ~/.claude/memory-system/bin/maintenance.sh status    # age of the index, waiting work, failures
+bash ~/.claude/memory-system/bin/maintenance.sh off
+bash ~/.claude/memory-system/bin/maintenance.sh on
+```
+
+Optional work waits while memory is short or the machine is busy:
+
+| Variable                      | Default | Meaning                                                |
+| ----------------------------- | ------- | ------------------------------------------------------ |
+| `EIDETIC_VECTOR_INTERVAL`     | 10800   | least number of seconds between two loads of the model |
+| `EIDETIC_VECTOR_MIN_FREE_PCT` | 40      | free memory in percent needed to load the model        |
+| `EIDETIC_VECTOR_QUIET`        | unset   | no model at these times, for example `09:00-18:00`     |
+| `EIDETIC_MIN_FREE_PCT`        | 20      | free memory in percent needed for other optional work  |
+| `EIDETIC_MAX_LOAD_PER_CORE`   | 4       | highest load per core; 0 ignores the load              |
+
+All settings of the process are listed at the top of [`bin/maintenance_runner.py`](../bin/maintenance_runner.py).
+
+## Size of the session context
+
+The context has a budget of 24,000 characters. Rules (`type: feedback`) are never dropped: when they do not fit, the
+less important ones appear only by name. With hundreds of rules that list can exceed the budget.
+`EIDETIC_FEEDBACK_OVERFLOW=pointer` in `local.env` replaces the names that do not fit with one line and leaves out the
+block about the latest handoff.
+
+## Local logs
+
+These files stay on your computer:
+
+| File in `~/.claude/memory-system/` | Content                                                                                    | Switch                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `db/usage.log`                     | which notes a search found, with a hash in place of the query                              | `EIDETIC_USAGE_LOG=off`                                        |
+| `db/inject_log.jsonl`              | size of the context of each session, names of the notes and of the project folder          | `EIDETIC_VALUE_TELEMETRY=off`                                  |
+| `db/sessions.db`                   | the sessions per project, with the folder                                                  |                                                                |
+| `events/lifecycle/`                | that a file was edited or a command ran, its kind and result; no commands, paths or output | remove the `lifecycle-signals.sh` entries from `settings.json` |
+| `log.md`                           | notes added by `remember.py` or by capture, and updates of Eidetic                         |                                                                |
+
+`python3 ~/.claude/memory-system/bin/usage_stats.py --top 20` shows which notes are found most and which never.
+
+## Check, update, rebuild
+
+```bash
+bash ~/.claude/memory-system/bin/doctor.sh           # full check with advice
+bash ~/.claude/memory-system/bin/update.sh           # install the newest version from GitHub
+bash ~/.claude/memory-system/bin/index.sh --full     # rebuild the index from the notes
+```
+
+Without semantic search and Obsidian export the doctor says `degraded` and lists both as things to fix. That is expected:
+keyword search and session context work.
+
+## Remove Eidetic
+
+Close your Claude Code sessions first. Then run this block. It stops the background process, takes Eidetic's own entries
+out of `settings.json`, keeps a copy of that file and leaves all other settings alone:
+
+```bash
+bash ~/.claude/memory-system/bin/maintenance.sh remove-agent
+cp ~/.claude/settings.json ~/.claude/settings.json.before-eidetic-removal
+python3 - << 'PY'
+import json, pathlib
+path = pathlib.Path("~/.claude/settings.json").expanduser()
+ours = ("smart-memory-inject.sh", "session-signals.sh", "semantic-maintenance.sh", "lifecycle-signals.sh")
+settings = json.loads(path.read_text(encoding="utf-8"))
+hooks = settings.get("hooks", {})
+for event in list(hooks):
+    kept = []
+    for entry in hooks[event]:
+        before = entry.get("hooks", [])
+        entry["hooks"] = [h for h in before if not any(name in h.get("command", "") for name in ours)]
+        if entry["hooks"] or not before:
+            kept.append(entry)
+    hooks[event] = kept
+    if not kept:
+        del hooks[event]
+path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
+rm -f ~/.claude/hooks/{smart-memory-inject,session-signals,semantic-maintenance,lifecycle-signals}.sh
+rm -f ~/.claude/rules/memory-context.md
+rm -f ~/.claude/skills/{memory-recall,eidetic-base}/SKILL.md
+rmdir ~/.claude/skills/memory-recall ~/.claude/skills/eidetic-base
+```
+
+Your notes in `~/.claude/projects/` stay. So do two copies of your settings, which you can delete once Claude Code starts
+as usual: `~/.claude/settings.json.before-eidetic-removal` and `~/.claude/settings.json.pre-memory-system`. The folder `~/.claude/memory-system/` stays too, because `memory/` and
+`signals/` inside it can hold notes that belong to no project. Look into them, then delete the folder. If you used
+semantic search, `~/.venvs/eidetic-mlx`, `~/.cache/eidetic-mlx` and `~/.cache/fastembed` hold the program and the model.
+
+Before each run the installer copied every script in `~/.claude/hooks/` to a file ending in `.bak`. These copies stay, in case
+a script of yours had the same name as one of Eidetic's; delete them when you do not need them. If you installed with
+`EIDETIC_SETUP_CRON=1`, also remove the line with `export-vault.sh` with `crontab -e`.
+
+Do not use `bin/rollback.sh` for the removal. It replaces `settings.json` with the copy made by the last run of the
+installer, so later changes are lost. After a second installation that copy already contains Eidetic's hooks, while three of
+the four scripts are deleted: Claude Code would then call hooks that do not exist.
+
+## Experimental layers
+
+The code contains further layers that are off and not recommended for general use: a confidence value per note,
+recognition of contradictions nobody declared, summaries across several notes, and filing of answers after a check by a
+model. Some of them need services that are not part of this repository. The [changelog](../CHANGELOG.md) describes them
+under 5.14.0.

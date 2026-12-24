@@ -7,13 +7,14 @@ description: Build and attach an Eidetic topic base — a PULL knowledge-base ("
 
 A **topic base** is a **PULL** knowledge-base: an isolated corpus you attach per project and
 query on demand — the opposite of personal memory (**PUSH**, auto-injected every session).
-Same engine (e5-large + FTS5 + vectors), separate index, its own git repo.
+Same engine (keywords, plus vectors if installed), separate index, a folder of its own meant to be a git repo.
 
 **Full reference:** `docs/topic-bases.md` in the eidetic repo —
 <https://github.com/LARIkoz/eidetic/blob/main/docs/topic-bases.md> (storage model, ingest
 scenarios, API-doc gotchas, the complete agent contract).
 
-The CLI is `python3 ~/.claude/memory-system/bin/base.py <cmd>` (alias it as `eidetic-base`).
+The CLI is `python3 ~/.claude/memory-system/bin/base.py <cmd>`; `…` below stands for the path in front of `base.py`. Its
+messages say `eidetic base <cmd>`, which means the same; there is no program called `eidetic`.
 
 ## Contract — build a base end to end
 
@@ -28,12 +29,12 @@ Hand the agent a source, then run these real commands:
      endpoint; always a `docs/HOME.md` hub with `[[cross-links]]`.
    - **Raw pages, not distilled fact-cards** — no LLM auto-extraction (lossy, hallucinates,
      drops the source). RAG returns the relevant passage; it does not need pre-chewed cards.
-3. **Index** — `… base.py index <name>` (full: FTS + e5 vectors).
-4. **Verify** — `… base.py doctor <name>` must print `ok`; spot-check 2–3 real queries hit the
+3. **Index** — `… base.py index <name>` (keywords, and vectors if semantic search is installed).
+4. **Verify** — `… base.py doctor <name>` must print `ok` (`skip` without semantic search); spot-check 2–3 real queries hit the
    right page.
 5. **Attach** — `… base.py attach <name> --scope project` (run **inside** the target project;
    add `--run` to execute the printed `claude mcp add …` line). Exposes `<name>_search` /
-   `<name>_search_detail` / `<name>_serendipity` / `<name>_add`. Detach: `claude mcp remove <name>`.
+   `<name>_search_detail` / `<name>_serendipity` / `<name>_add`. Detach: `claude mcp remove <name> -s project`.
 
 ## Invariants — do not break
 

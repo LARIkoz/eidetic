@@ -34,20 +34,23 @@ contract.
         └───────────────────────────────────────────────────┘
 ```
 
-Floor 3 never imports floor 1 directly; it goes through the door. That is how a
-new consumer (the task-tracker skill below) gets the same drift-guarded search,
-CPU-pin policy, and content-hash authority the memory product uses — for free.
+New consumers go through the door and get the same drift guard and content hash as Eidetic's own search. Parts of Eidetic
+still call the core directly.
 
 ## Quickstart
 
-After `bash install.sh`, from `~/.claude/memory-system/bin`:
+It needs [semantic search](settings.md#semantic-search). Start Python from the environment that holds the model runtime:
+
+```bash
+mkdir -p /tmp/demo && cd ~/.claude/memory-system/bin && ~/.venvs/eidetic-mlx/bin/python3
+```
 
 ```python
 import engine
 
 engine.require("1")                       # guard the major version
 engine.configure(provider="cpu", threads=8)   # long-lived-process-safe policy
-print(engine.model_info())                # {'model', 'dim', 'hash_scheme', 'fastembed', 'engine_api'}
+print(engine.model_info())                # keys: engine_api, model, profile, dim, hash_scheme, fastembed
 
 texts = ["incremental rebuild of the index",
          "политика ротации ключей"]        # any language the model covers
@@ -72,19 +75,19 @@ Field names are the storage names, unmapped: **`path` = your stable key**,
 |---|---|---|
 | `require(major)` | no-op if the ENGINE_API major matches | raises `EngineUnavailable` on mismatch |
 | `model_info()` | pure metadata; never loads the model | never raises |
-| `configure(provider, threads)` | sets the process-wide provider/threads policy for the next model loads | never raises |
+| `configure(provider, threads)` | sets provider and threads for the next model loads in this process; `provider` counts only for the fastembed embedder, `threads` is capped by the [resource budget](resource-budget.md) | never raises |
 | `embedding_text` / `content_hash` | canonical text composition / the sole hash authority (model-free) | never raises |
 | `embed_passages(texts)` | index-time float32 blobs (dim = `model_info()["dim"]`) | **raises `EngineUnavailable`** — a builder must never write nothing |
 | `embed_query(text)` | query-time vector (advanced) | **raises `EngineUnavailable`** |
 | `acquire_build_lock(path)` | exclusive build lock handle, or `None` if held | never raises |
-| `open_index(path)` | opens/creates the index | never raises on a fresh file |
+| `open_index(path)` | opens or creates the index; the parent folder must exist | sqlite errors propagate |
 | `Index.upsert/delete/existing_hashes/stamp/stats` | build + doctor primitives | sqlite errors propagate (a build failure is loud) |
 | `Index.search(query, limit)` | drift-guarded cosine hits | **SOFT**: `[]` + one stderr reason on a missing model or stamp drift |
 | `rerank(query, docs)` | cross-encoder scores aligned with `docs` | **SOFT**: `[]` + one stderr reason (once per process) |
 
-The rule of thumb: **reads degrade, builds shout.** A search on a box with no
-model still answers from the lexical path; a build that cannot embed refuses
-loudly rather than writing an empty index.
+The rule of thumb: **reads degrade, builds shout.** `Index.search` without
+a model returns an empty list, so a consumer brings its own fallback; a build
+that cannot embed refuses loudly rather than writing an empty index.
 
 ## Versioning and drift stamps
 
@@ -99,7 +102,13 @@ loudly rather than writing an empty index.
 fastembed version) into the index. `Index.search` compares those stamps against
 the live embedder and, on a mismatch (someone changed the model or upgraded
 fastembed under a built index), returns no hits with a one-line reason instead of
-silently scoring meaningless cosines. Rebuild (`index.sh --full`) re-stamps.
+silently scoring meaningless cosines. To rebuild your own
+index, embed every row again and call `stamp()`; `index.sh --full` rebuilds only
+Eidetic's.
+
+**Known limit:** `Index.stamp()` does not record the engine `mlx`. With `mlx` as the
+active engine, `Index.search` therefore takes the index for a foreign one and
+returns no hits. Set `EIDETIC_EMBED_ENGINE=fastembed` for a consumer of this API.
 
 ## Limits (v1.1)
 
@@ -110,21 +119,8 @@ consumer-owned vector-store path and storage-shaped fields. New external SDK
 consumers therefore use the logical-index JSONL contract from ADR 0003 instead
 of promoting this path-based API across the repository boundary.
 
-## Reference consumer — task-tracker semantic search
+## Who uses it
 
-The first external consumer is a **task-tracker search skill** (YouGile): live
-tasks and their chat, embedded into the skill's *own* index, queried through this
-same engine — roughly 30 lines of integration (`configure` → `open_index` →
-`existing_hashes` for the incremental diff → `upsert`/`stamp` → `search`, with
-`rerank` as an opt-in salvage pass). It runs on a **10k+ task** corpus (~27k
-vectors) with **sub-second warm queries**, and inherits the drift guard and
-CPU-pin policy unchanged.
-
-Because the model is multilingual, a query in one language finds a task written
-in another. Two real examples:
-
-- `перед техосмотром` → the emission-test / inspection-prep task (a cross-lingual
-  hit: Russian query, differently-worded task).
-- `ключи ротация` → the key-rotation task.
-
-Same engine, a different index, zero forks — which is the point of the door.
+Outside this repository a search over a task tracker uses this API: `configure` → `open_index` → `existing_hashes` for the
+incremental difference → `upsert` and `stamp` → `search`, with `rerank` as an optional last pass. Because the default
+model is multilingual, a question in one language can find a task written in another.
