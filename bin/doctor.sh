@@ -115,6 +115,19 @@ else
     bad "index.db missing — Eidetic has no memory index" "bash $MEMORY_SYSTEM/bin/index.sh --full"
 fi
 
+# Folders and files of the user's own notes (EIDETIC_NOTE_PATHS)
+NOTES=$(python3 -c "import sys; sys.path.insert(0,'$SCRIPT_DIR')
+import os, note_paths as n
+named = n.configured('$MEMORY_SYSTEM')
+print('|'.join(['%d %d' % (len(named), len(n.files('$MEMORY_SYSTEM', exclude=('MEMORY.md', 'BACKLOG.md'))))]
+               + [p for p in named if not (os.path.isdir(p) or p.endswith('.md')) or not os.access(p, os.R_OK)]))" 2>/dev/null)
+if [ "$BASE_MODE" = 0 ] && [ -n "$NOTES" ] && [ "${NOTES%% *}" != 0 ]; then
+    case "$NOTES" in
+        *"|"*) warn "EIDETIC_NOTE_PATHS names what cannot be read: ${NOTES#*|}" "correct the line in $MEMORY_SYSTEM/local.env" ;;
+        *) ok "your own notes (EIDETIC_NOTE_PATHS): ${NOTES#* } files" ;;
+    esac
+fi
+
 # memory files on disk — the SOURCE of the index and the wiki. Zero here is the
 # #1 reason a fresh install shows "no wiki": there is simply nothing to export.
 if [ "$BASE_MODE" = 0 ]; then

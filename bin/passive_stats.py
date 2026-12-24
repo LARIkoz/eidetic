@@ -58,6 +58,31 @@ def _iter_jsonl(path):
                 continue  # a torn line never crashes the run
 
 
+def _rows_from_the_end(path, block=1 << 20, most=64 << 20):
+    """Rows of an append-only log, newest first, a block at a time: the log holds one row per
+    chat start and reached 225 MB, and reading it whole took 500 MB of memory at every chat end.
+    A row older than the last 64 MB counts as not there."""
+    try:
+        f = open(path, "rb")
+    except OSError:
+        return
+    with f:
+        end = f.seek(0, os.SEEK_END)
+        stop, rest = max(0, end - most), b""
+        while end > stop:
+            start = max(stop, end - block)
+            f.seek(start)
+            lines = (f.read(end - start) + rest).split(b"\n")
+            end, rest = start, lines[0]
+            for ln in reversed(lines[1:] if start else lines):
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    continue        # empty or torn
+                if isinstance(row, dict):
+                    yield row
+
+
 def parse_transcript(path):
     """Return (session_id, project, work_text_lowercased).
 
@@ -106,16 +131,18 @@ def parse_transcript(path):
 
 def find_inject_row(session_id, project):
     """The inject_log row for this session: exact session_id, else newest for project."""
-    rows = list(_iter_jsonl(INJECT_LOG))
-    if session_id:
-        for r in reversed(rows):
-            if r.get("session_id") and r.get("session_id") == session_id:
-                return r
-    if project:
-        for r in reversed(rows):
-            if r.get("project") == project:
-                return r
-    return rows[-1] if rows else None
+    newest = of_project = None
+    for r in _rows_from_the_end(INJECT_LOG):
+        if newest is None:
+            newest = r
+        if of_project is None and project and r.get("project") == project:
+            of_project = r
+        if not session_id:
+            if of_project or not project:
+                break
+        elif r.get("session_id") == session_id:
+            return r
+    return of_project or newest
 
 
 def newest_chatlog():

@@ -20,6 +20,7 @@ import time
 
 from resource_budget import apply_background_policy, cpu_checkpoint, ResourceBudgetBusy, deferred_count
 from evidence import events_enabled
+import note_paths
 
 # Single source of truth: bin/constants.py. Literal fallback only for when the
 # module is run somewhere constants.py is not importable (W3 dedup).
@@ -968,7 +969,26 @@ def collect_files(memory_system=None):
             seen.add(f)
             files.append(f)
 
+    real = {os.path.realpath(f) for f in files} if note_paths.configured(memory_system) else set()
+    for f in note_paths.files(memory_system, exclude=EXCLUDE_FILES):
+        cpu_checkpoint()
+        if os.path.realpath(f) not in real:      # a card reached by another way stays one card
+            real.add(os.path.realpath(f))
+            files.append(f)
+
     return files
+
+
+def own_card(path, memory_system=None):
+    """True when `path` is a file of Eidetic's own folders, as collect_files() takes them."""
+    if os.path.basename(path) in EXCLUDE_FILES:
+        return False
+    folder = os.path.realpath(os.path.dirname(os.path.expanduser(path)))
+    skills = os.path.expanduser("~/.claude/skills/*/")
+    for pattern in scan_dirs(memory_system) + ([skills] if os.path.basename(path) == "SKILL.md" else []):
+        if any(os.path.realpath(found) == folder for found in glob.glob(pattern)):
+            return True
+    return False
 
 
 def init_db(db_path):
@@ -1105,8 +1125,47 @@ def _lifecycle_and_confidence(conn, filepath, meta, card_kind, body):
     return lifecycle, conf
 
 
+def _memory_system_of(conn):
+    row = conn.execute("PRAGMA database_list").fetchone()
+    return memory_system_from_db(row[2]) if row and row[2] else None
+
+
+def _index_note(conn, filepath, meta, body):
+    """A file named by EIDETIC_NOTE_PATHS: found by search, no card of ours. It takes no part in
+    relations, confidence or the start of a chat; `source` tells every reader so."""
+    root = _memory_system_of(conn)
+    body = note_paths.cut(body, root)
+    base = os.path.basename(filepath)[:-3]
+    name = meta["name"] or os.path.basename(os.path.dirname(filepath)) + "/" + base
+    listed = note_paths.items(body)
+    if listed is None:
+        rows = [(h, text, meta["last_verified"]) for h, text in split_sections(body, filepath)]
+    else:
+        pieces = []
+        for heading, text, date in listed:
+            heading = heading or base
+            for part in (_paragraph_windows(heading, text) if len(text) > MAX_CHUNK_CHARS else [(heading, text)]):
+                pieces.append((part[0], part[1], date))
+        headings = _apply_dedup([(h, text) for h, text, _ in pieces])
+        rows = [(h, text, date) for (h, text), (_, _, date) in zip(headings, pieces)]
+    mtime = file_mtime(filepath)
+    conn.execute("DELETE FROM memory_chunks WHERE path = ?", (filepath,))
+    conn.executemany(
+        """INSERT INTO memory_chunks
+           (path, project, name, type, evidence, source, confidence, last_verified, card_kind,
+            status, area, lifecycle, section_heading, content, description, mtime)
+           VALUES (?, NULL, ?, ?, 'observed', ?, 0.7, ?, ?, ?, '', '', ?, ?, ?, ?)""",
+        [(filepath, name, meta["type"], note_paths.SOURCE, date, infer_card_kind(meta, filepath),
+          infer_status(meta, filepath), heading, text, meta["description"], mtime)
+         for heading, text, date in rows if text.strip()])
+    conn.execute("INSERT OR REPLACE INTO index_meta (path, mtime) VALUES (?, ?)", (filepath, mtime))
+
+
 def index_file(conn, filepath, meta, body):
     """Index a single file's sections into the database."""
+    if note_paths.read_only(filepath, _memory_system_of(conn)):
+        _index_note(conn, filepath, meta, body)
+        return
     project = detect_project(filepath)
     card_kind = infer_card_kind(meta, filepath)
     status = infer_status(meta, filepath)
@@ -1226,7 +1285,7 @@ def compute_relation_state(conn):
         SELECT DISTINCT path, project, name, source, evidence, mtime,
                supersedes, contradicts,
                superseded_by_explicit, contradicted_by_explicit, status_explicit
-        FROM memory_chunks
+        FROM memory_chunks WHERE IFNULL(source, '') != 'note-folder'
     """).fetchall()
 
     cards = {}
@@ -1412,6 +1471,8 @@ def run_full(conn, files):
         # --full honestly re-read every file, so *_explicit/status_explicit are
         # correct — stamp the back-fill as done so incrementals never re-heal.
         set_backfill_stamp(tmp_conn)
+        tmp_conn.execute("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('note_paths', ?)",
+                         (note_paths.stamp(memory_system_from_db(db_path)),))
         if surviving_pending:
             set_pending_ingest_paths(tmp_conn, [p for p in pending if p in surviving_pending])
         tmp_conn.commit()
@@ -1470,6 +1531,18 @@ def run_incremental(conn, files, *, defer_semantics=False):
     existing_for_cleanup = dict(existing)
     skip_existing = {} if force_backfill else existing
 
+    memory_system = _memory_system_of(conn)
+    named = set(note_paths.files(memory_system, exclude=EXCLUDE_FILES))
+    notes = {f for f in files if f in named and not own_card(f, memory_system)}
+    # A note indexed under other settings (or as a card, or the other way round) is read again.
+    row = conn.execute("SELECT value FROM schema_meta WHERE key = 'note_paths'").fetchone()
+    note_stamp = note_paths.stamp(memory_system)
+    if not row or row[0] != note_stamp:
+        marked = {r[0] for r in conn.execute(
+            "SELECT DISTINCT path FROM memory_chunks WHERE source = ?", (note_paths.SOURCE,))}
+        skip_existing = {p: m for p, m in skip_existing.items() if p not in notes and p not in marked}
+        conn.execute("INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('note_paths', ?)", (note_stamp,))
+
     current_paths = set()
     changed_cards = []
     indexed = 0
@@ -1494,8 +1567,9 @@ def run_incremental(conn, files, *, defer_semantics=False):
             meta, body = parse_frontmatter(text)
             if body.strip():
                 index_file(conn, filepath, meta, body)
-                changed_cards.append(filepath)
-                if semantic_enabled and filepath not in pending_set:
+                if filepath not in notes:
+                    changed_cards.append(filepath)
+                if semantic_enabled and filepath not in pending_set and filepath not in notes:
                     pending.append(filepath)
                     pending_set.add(filepath)
                 indexed += 1

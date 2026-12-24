@@ -10,7 +10,7 @@ existing "ANY material claim ≤ floor ⇒ reject the WHOLE answer" contract
 Measured earning of the loop (AC-0, 2026-07-08, kurdyuk output/karpathy-llm-wiki-spec):
 writer/palmyra-x5, prompt v2: 82.8% faithful at 0% noise / 0% partial (raw), 71.9% with
 the verbatim-quote gate ON (v1 was 79.7/64.1) — both clear the ≥60/≤5/=0 kill criterion. mistral-small
-(31.2% on v2) does NOT. Palmyra was the default until 2026-10-01 (now shimnachi/local, see
+(31.2% on v2) does NOT. Palmyra was the default until 2026-10-01 (now a local model, see
 _JUDGE_PROVIDER); the verbatim gate is ON by
 default (the cheap, strong hallucination gate — see feedback-claim-support-verbatim-span-gate).
 
@@ -105,15 +105,15 @@ SPANS:
 
 # --- config -------------------------------------------------------------------
 # Owner decision D9 (2026-09-24, confirmed 2026-10-01): Eidetic processes the owner's
-# conversations locally only, so the judge runs on shimnachi/local (Qwen3.6-35B-A3B)
+# conversations locally only, so the judge runs on a local model (Qwen3.6-35B-A3B)
 # instead of writer/palmyra-x5. The local lane sends exactly the request the AC-0 run
 # of 2026-09-24 measured (733/733 ok, 64/64 faithful filed, 0 noise, 0 partial): see
-# _shimnachi_v6_chat. No failover: when Shimnachi is down the claim is rejected now and
+# _local_v6_chat. No failover: when the gateway is down the claim is rejected now and
 # the next session tries again. Any other provider goes through the SDK (`strict_judge`).
 _JUDGE_PROVIDER = os.environ.get("EIDETIC_M3_JUDGE_PROVIDER", "local")
 _JUDGE_MODEL = os.environ.get("EIDETIC_M3_JUDGE_MODEL", "local")
 _JUDGE_TASK = os.environ.get("EIDETIC_M3_JUDGE_TASK", "strict_judge")
-_LOCAL = _JUDGE_PROVIDER in local_lane.NAMES
+_LOCAL = _JUDGE_PROVIDER in local_lane.names()
 _LOCAL_PROMPT_VERSION = "m3-entailment-local-v6"
 # Verbatim-quote gate ON by default (AC-0 v2 "verified" mode: 0 leak at 71.9% recall).
 # Relax to raw-verdict (82.8% recall, still 0 leak on the eval) with =0.
@@ -215,20 +215,20 @@ def _build_user(claim, spans):
 _SDK = None
 
 
-def _shimnachi_v6_chat(claim, spans):
+def _local_v6_chat(claim, spans):
     """The request the AC-0 run of 2026-09-24 measured, built by the same worker code
-    (bin/m3_judge_shimnachi_worker.py): prompt m3-entailment-local-v6, strict JSON
+    (bin/m3_judge_local_worker.py): prompt m3-entailment-local-v6, strict JSON
     schema, temperature 0, seed 1, reasoning budget 128, max 400 tokens. Returns an
     SDK-shaped result; raises on any transport or gateway error."""
-    import m3_judge_shimnachi_worker as worker
+    import m3_judge_local_worker as worker
     import m3_recall_miner
-    m3_recall_miner._ensure_shimnachi_class_token(_SHARED_ROOT)  # noqa: SLF001
-    url = os.environ.get("SHIMNACHI_LOCAL_URL", "http://127.0.0.1:18080").rstrip("/")
-    token = os.environ.get("SHIMNACHI_LOCAL_TOKEN", "")
+    m3_recall_miner._ensure_local_token(_SHARED_ROOT)  # noqa: SLF001
+    url = os.environ.get(local_lane.variable("URL"), "http://127.0.0.1:18080").rstrip("/")
+    token = os.environ.get(local_lane.variable("TOKEN"), "")
     if not token:
-        raise RuntimeError("SHIMNACHI_LOCAL_TOKEN missing (runtime/clients/eidetic.env)")
+        raise RuntimeError("EIDETIC_LOCAL_TOKEN is not set")
     payload = {
-        "model": "shimnachi/local",
+        "model": local_lane.model(),
         "messages": worker._messages({"payload": {"claim": claim, "spans": spans}},  # noqa: SLF001
                                      _LOCAL_PROMPT_VERSION),
         "temperature": 0.0,
@@ -282,7 +282,7 @@ def verdict(claim, spans):
         return "not_entailed"
     try:
         if _LOCAL:
-            res = _shimnachi_v6_chat(claim, spans)
+            res = _local_v6_chat(claim, spans)
         else:
             sdk = _get_sdk()
             res = sdk.chat_for_route(
@@ -331,9 +331,9 @@ def register(m3_autofile):
     LOUD do-not-register, not a per-claim surprise mid-run."""
     try:
         if _LOCAL:
-            _shimnachi_v6_chat("The sky is green.", ["The sky is blue today."])
+            _local_v6_chat("The sky is green.", ["The sky is blue today."])
             m3_autofile.register_support(score)
-            _log(f"REGISTERED judge=shimnachi/local prompt={_LOCAL_PROMPT_VERSION} "
+            _log(f"REGISTERED judge={local_lane.model()} prompt={_LOCAL_PROMPT_VERSION} "
                  f"require_quote={_REQUIRE_QUOTE}")
             return True
         sdk = _get_sdk()

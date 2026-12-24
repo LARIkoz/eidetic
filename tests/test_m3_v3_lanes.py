@@ -69,7 +69,7 @@ class _FakeSDK:
         self.content = content
 
     def chat_for_route(self, **kw):
-        assert kw["provider"] == "shimnachi" and kw["model"] == "local"
+        assert kw["provider"] == "local" and kw["model"] == "local"
         assert kw["allow_same_family_failover"] is False
         return {"response_shape": {"ok": True}, "content": self.content}
 
@@ -586,7 +586,7 @@ class JudgeVerdictMappingTest(unittest.TestCase):
         fake_sdk.chat_for_route.side_effect = raise_exc
         fake_sdk.chat_for_route.return_value = response
         stack.enter_context(mock.patch.object(m3_judge, "_get_sdk", return_value=fake_sdk))
-        stack.enter_context(mock.patch.object(m3_judge, "_shimnachi_v6_chat",
+        stack.enter_context(mock.patch.object(m3_judge, "_local_v6_chat",
                                              return_value=response, side_effect=raise_exc))
         return stack
 

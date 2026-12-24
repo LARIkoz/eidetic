@@ -29,6 +29,7 @@ MEMORY_SYSTEM = os.path.expanduser(
 DB_PATH = os.path.join(MEMORY_SYSTEM, "db", "index.db")
 TODAY = datetime.now().strftime("%Y-%m-%d")
 
+import note_paths
 import project_names
 
 try:
@@ -396,7 +397,8 @@ def normalize_signals(raw):
 
 def is_compound_candidate(path):
     """A returned exact FTS match is enough; FTS5 rank magnitudes are corpus-scale dependent."""
-    return bool(path and "/memory/" in path and "SKILL.md" not in path)
+    return bool(path and "/memory/" in path and "SKILL.md" not in path
+                and not note_paths.read_only(path))   # EIDETIC_NOTE_PATHS: read, never written
 
 
 def in_scope(path, scope_root):

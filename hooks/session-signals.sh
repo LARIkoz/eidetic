@@ -87,10 +87,11 @@ SIGNAL_AGY_VOICE="${EIDETIC_SIGNAL_AGY_VOICE:-}"
 SIGNAL_AGY_MODEL="${EIDETIC_SIGNAL_AGY_MODEL:-}"
 SIGNAL_AGY_TIMEOUT="${EIDETIC_SIGNAL_AGY_TIMEOUT:-90}"
 # Local route (owner decision D9: the owner's conversations are processed locally only).
-# EIDETIC_SIGNAL_LOCAL=local tries the model of bin/local_lane.py first ("shimnachi" is the
-# earlier name of the choice); EIDETIC_SIGNAL_LOCAL_ONLY=1 then forbids every cloud route,
-# so an outage there skips this run instead.
+# EIDETIC_SIGNAL_LOCAL=local tries the model of bin/local_lane.py first, any
+# other name of a route means the same; EIDETIC_SIGNAL_LOCAL_ONLY=1 then forbids every
+# cloud route, so an outage there skips this run instead.
 SIGNAL_LOCAL="${EIDETIC_SIGNAL_LOCAL:-}"
+case "$SIGNAL_LOCAL" in ""|0|off|no|false) SIGNAL_LOCAL="" ;; *) SIGNAL_LOCAL="local" ;; esac
 SIGNAL_LOCAL_ONLY="${EIDETIC_SIGNAL_LOCAL_ONLY:-}"
 
 # One line per run, so a dead route shows up in a file instead of vanishing: every
@@ -501,7 +502,7 @@ if [ -z "${EIDETIC_SIGNAL_SKIP_CLAUDE:-}" ] && [ "$SIGNAL_LOCAL_ONLY" != "1" ] \
     fi
 fi
 # A successful local or agy answer of EMPTY means "nothing notable": no second model is asked.
-if [ "$SIGNAL_ROUTE" = "none" ] && { [ "$SIGNAL_LOCAL" = "local" ] || [ "$SIGNAL_LOCAL" = "shimnachi" ]; }; then
+if [ "$SIGNAL_ROUTE" = "none" ] && [ "$SIGNAL_LOCAL" = "local" ]; then
     if LOCAL_RESULT=$(run_local_extraction "$PROMPT_FILE"); then
         RESULT=$(filter_signal_lines "$LOCAL_RESULT")
         SIGNAL_ROUTE="local"

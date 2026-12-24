@@ -311,7 +311,7 @@ def extract_wikilinks_from_content(content):
 def check_wikilink_drift(index_conn, known_names):
     rows = index_conn.execute("""
         SELECT DISTINCT path, type FROM memory_chunks
-        WHERE source != 'code-index'
+        WHERE source NOT IN ('code-index', 'note-folder')
     """).fetchall()
 
     findings = []
@@ -347,7 +347,7 @@ def check_age_drift(index_conn):
     rows = index_conn.execute(f"""
         SELECT path, type, evidence, last_verified, mtime, {card_kind_expr}, {status_expr}
         FROM memory_chunks
-        WHERE evidence != 'hypothesis'
+        WHERE evidence != 'hypothesis' AND IFNULL(source, '') != 'note-folder'
           AND id IN (
               SELECT MIN(id)
               FROM memory_chunks

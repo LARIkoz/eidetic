@@ -3,6 +3,7 @@
 Everything here is optional. The commands use the default folder `~/.claude/memory-system`.
 
 - [Where settings live](#where-settings-live)
+- [Folders of your own notes](#folders-of-your-own-notes)
 - [Semantic search](#semantic-search)
 - [Automatic capture](#automatic-capture)
 - [Query translation](#query-translation)
@@ -29,6 +30,27 @@ An update does not touch this file. The session-start hook and the background pr
 reads only its own environment and the small files that the installer writes: `.embed_profile`, `.embed_engine`,
 `.translate_backend` and `.signal_model`. To change one of those four, run `install.sh` again with the variable named
 below, or write the new value into the file.
+
+## Folders of your own notes
+
+Do you, or another program, keep notes somewhere else? Name the folders and files in `local.env`, separated by `:`, and
+search finds them too:
+
+```bash
+EIDETIC_NOTE_PATHS="~/notes:~/other-agent/DECISIONS.md"
+```
+
+- Of a folder the `.md` files directly in it are read, not the folders below, and not `MEMORY.md` and `BACKLOG.md`.
+- A file named by itself is read whatever it is called. If a file is a list, every item is found by itself, under its
+  date if it begins with one (`- 2026-03-02 14:05 ...`). An item you take out disappears from the index.
+- Eidetic never writes into these files and does not judge them: no capture, no checks for stale notes, no summaries.
+- They do not appear at the start of a session, rules (`type: feedback`) included. A rule that every session must see
+  belongs into a note of Eidetic.
+- `EIDETIC_NOTE_CUT=" -- added by"` ends every line of these files where this text begins, in the index only. That helps
+  when a program adds the same tail to each line.
+
+The change counts from the next index run. `doctor.sh` names a folder or file that it cannot read. If the vectors come
+from [another computer](#vectors-from-another-computer), these notes go there as well, with keys and passwords taken out.
 
 ## Semantic search
 

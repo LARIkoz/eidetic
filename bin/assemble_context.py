@@ -332,7 +332,7 @@ def fetch_feedback(conn, budget_chars, own=()):
                c.project, c.type, c.card_kind, c.confidence,
                MIN(c.id) as first_id
         FROM memory_chunks c
-        WHERE c.type = 'feedback'
+        WHERE c.type = 'feedback' AND IFNULL(c.source, '') != 'note-folder'
         GROUP BY c.path
         ORDER BY c.name
     """).fetchall()
@@ -430,7 +430,7 @@ def _lead_chunk_sql(where):
                         MIN(CASE WHEN NOT {HISTORY_CHUNK_SQL} THEN c.id END),
                         MIN(c.id)) AS id
         FROM memory_chunks c
-        WHERE {where}
+        WHERE {where} AND IFNULL(c.source, '') != 'note-folder'
         GROUP BY c.path"""
 
 

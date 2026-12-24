@@ -1,0 +1,171 @@
+"""Notes named by EIDETIC_NOTE_PATHS: found by search line by line, never written, never at the start of a chat."""
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "bin"))
+
+import assemble_context  # noqa: E402
+import compound  # noqa: E402
+import curate  # noqa: E402
+import drift_check  # noqa: E402
+import evidence  # noqa: E402
+import index_impl  # noqa: E402
+import note_paths  # noqa: E402
+import passive_stats  # noqa: E402
+
+LIST = """# Decisions
+
+One line per decision.
+- 2026-03-02 14:05 +07 The amber gateway stays off until May. · from: robot 7
+- 2026-03-02 14:05 +07 Second decision of the same minute, supersedes: nothing.
+  - its detail
+- 2026-03-01 Releases go out on Tuesday.
+- an undated remark about the violet queue
+"""
+
+
+class NotesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name).resolve()
+        self.root = self.home / ".claude/memory-system"
+        self.cards = self.home / ".claude/projects/p/memory"
+        self.notes = self.home / "bot/memory"
+        for d in (self.root / "db", self.cards, self.notes / "handoff-1"):
+            d.mkdir(parents=True)
+        (self.cards / "card.md").write_text("---\nname: card\ntype: project\n---\nA card about the teal pump.\n")
+        (self.cards / "MEMORY.md").write_text("- an index, never read\n")
+        self.list = self.home / "bot/MEMORY.md"
+        self.list.write_text(LIST)
+        (self.notes / "rule.md").write_text(
+            "---\nname: rule\ntype: feedback\nsupersedes: card\nsource: agent-extracted\n---\nNever paint the fence. [[nowhere]]\n")
+        (self.notes / "MEMORY.md").write_text("stays out of a folder\n")
+        (self.notes / "handoff-1/state.md").write_text("work papers\n")
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("EIDETIC_")}
+        dirs = [str(self.home / ".claude/projects/*/memory/")]
+        for p in (mock.patch.dict(os.environ, dict(clean, HOME=str(self.home), EIDETIC_MEMORY_SYSTEM=str(self.root),
+                                                   EIDETIC_CONFIDENCE_EVENTS="1"), clear=True),
+                  mock.patch.object(index_impl, "SCAN_DIRS", dirs)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.setting("{}:{}".format(self.list, self.notes), " · from: robot")
+        self.db = str(self.root / "db/index.db")
+        self.before = self.digest()
+
+    def setting(self, paths, cut=""):
+        (self.root / "local.env").write_text('EIDETIC_NOTE_PATHS="{}"\nEIDETIC_NOTE_CUT="{}"\n'.format(paths, cut))
+
+    def digest(self):
+        return {str(p): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+                for p in sorted((self.home / "bot").rglob("*")) if p.is_file()}
+
+    def index(self, full=False):
+        conn = index_impl.init_db(self.db)
+        files = index_impl.collect_files(str(self.root))
+        if full:
+            index_impl.run_full(conn, files)
+        else:
+            index_impl.run_incremental(conn, files, defer_semantics=True)
+            conn.close()
+        conn = sqlite3.connect(self.db)
+        self.addCleanup(conn.close)
+        return conn
+
+    def rows(self, conn, path):
+        return conn.execute("SELECT section_heading, content, last_verified FROM memory_chunks WHERE path = ? ORDER BY id",
+                            (str(path),)).fetchall()
+
+    def test_one_piece_per_decision(self):
+        for full in (False, True):
+            rows = self.rows(self.index(full), self.list)
+            self.assertEqual([r[0] for r in rows], ["MEMORY", "2026-03-02 14:05", "2026-03-02 14:05 (2)", "2026-03-01",
+                                                    "an undated remark about the violet queue"])
+            self.assertTrue(rows[1][1].endswith("until May."))
+            self.assertIn("its detail", rows[2][1])
+            self.assertEqual([r[2] for r in rows], ["", "2026-03-02", "2026-03-02", "2026-03-01", ""])
+
+    def test_folder_is_not_recursive_and_keeps_the_usual_exceptions(self):
+        paths = {r[0] for r in self.index().execute("SELECT DISTINCT path FROM memory_chunks")}
+        self.assertEqual(paths, {str(self.cards / "card.md"), str(self.list), str(self.notes / "rule.md")})
+
+    def test_a_line_taken_out_leaves_the_index(self):
+        self.index().close()
+        self.list.write_text("\n".join(ln for ln in LIST.split("\n") if "amber" not in ln))
+        self.assertFalse([r for r in self.rows(self.index(), self.list) if "amber" in r[1]])
+
+    def test_a_changed_setting_counts_without_a_changed_file(self):
+        self.index().close()
+        self.setting("{}:{}".format(self.list, self.notes))
+        self.assertIn("robot 7", self.rows(self.index(), self.list)[1][1])
+        self.setting("")
+        self.assertEqual(self.rows(self.index(), self.list), [])
+
+    def test_nothing_writes_into_the_notes(self):
+        conn = self.index()
+        rule = str(self.notes / "rule.md")
+        self.assertFalse(evidence.append_event(rule, "confirmed"))
+        self.assertFalse(compound.is_compound_candidate(rule))
+        self.assertEqual(curate._set_status_archived(rule), "skip")
+        self.assertEqual(index_impl.pending_ingest_paths(conn), [str(self.cards / "card.md")])
+        self.assertTrue(evidence.append_event(str(self.cards / "card.md"), "confirmed"))   # a card still is one
+        self.assertEqual(self.digest(), self.before)
+
+    def test_notes_change_no_card_and_no_start_of_a_chat(self):
+        conn = self.index()
+        self.assertEqual(conn.execute("SELECT status FROM memory_chunks WHERE name = 'card'").fetchone()[0], "current")
+        self.assertEqual(assemble_context.fetch_feedback(conn, 9999)[0], "")
+        self.assertNotIn("bot", assemble_context.fetch_recent(conn, 9999)[0])
+        self.assertIn("teal", assemble_context.fetch_recent(conn, 9999)[0])
+        self.assertEqual(drift_check.check_wikilink_drift(conn, {"card"}), [])
+        conn.execute("UPDATE memory_chunks SET mtime = 1, last_verified = ''")
+        self.assertEqual({f[0] for f in drift_check.check_age_drift(conn)}, {str(self.cards / "card.md")})
+
+    def test_own_folder_named_in_the_setting_stays_cards(self):
+        self.setting("{}:{}".format(self.cards, self.cards / "MEMORY.md"))
+        sources = dict(self.index().execute("SELECT path, source FROM memory_chunks").fetchall())
+        self.assertEqual(sources, {str(self.cards / "card.md"): "user-explicit",
+                                   str(self.cards / "MEMORY.md"): note_paths.SOURCE})
+        self.assertTrue(compound.is_compound_candidate(str(self.cards / "card.md")))
+
+    def test_what_is_a_list(self):
+        self.assertIsNone(note_paths.items("text\n- a b\n- c d\n"))
+        self.assertIsNone(note_paths.items("# T\n- one\n- two\n- three\n## Part\n- four\n"))
+        self.assertIsNone(note_paths.items("p\nq\nr\ns\n- one\n- two\n- three\n"))
+        self.assertEqual(len(note_paths.items("- one\n- two\n\n- three\n")), 3)
+
+    def test_long_decision_is_split_not_cut(self):
+        words = " ".join("word%d" % i for i in range(3000))
+        self.list.write_text("- 2026-03-02 " + words + "\n- b b\n- c c\n")
+        text = " ".join(r[1] for r in self.rows(self.index(), self.list))
+        self.assertTrue(all("word%d" % i in text for i in range(3000)))
+
+
+class ChatEndTest(unittest.TestCase):
+    def test_the_log_is_read_from_the_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "log")
+            with open(path, "w") as f:
+                for i in range(500):
+                    f.write(json.dumps({"session_id": "s%d" % i, "project": "p%d" % (i % 3), "é": "ж" * 40}, ensure_ascii=False) + "\n")
+                f.write('{"torn')
+            want = ["s%d" % i for i in range(499, -1, -1)]
+            for block in (7, 100, 1 << 20):
+                self.assertEqual([r["session_id"] for r in passive_stats._rows_from_the_end(path, block)], want)
+            with mock.patch.object(passive_stats, "INJECT_LOG", path):
+                self.assertEqual(passive_stats.find_inject_row("s3", "p1")["session_id"], "s3")
+                self.assertEqual(passive_stats.find_inject_row("gone", "p1")["session_id"], "s499")
+                self.assertEqual(passive_stats.find_inject_row(None, "p0")["session_id"], "s498")
+                self.assertEqual(passive_stats.find_inject_row(None, None)["session_id"], "s499")
+
+
+if __name__ == "__main__":
+    unittest.main()

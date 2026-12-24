@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Persistent Eidetic M3 entailment worker for the shimnachi local-only route.
+"""Persistent Eidetic M3 entailment worker for the local-only route.
 
 The worker speaks the existing one-request/one-result NDJSON protocol. It may
 connect only to a loopback HTTP endpoint, expected to be an SSH tunnel to the
-private shimnachi gateway. No provider or cloud fallback exists here.
+private gateway. No provider or cloud fallback exists here.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import local_lane  # noqa: E402
 import m3_judge  # noqa: E402
 import m3_judge_mlx_worker as prompt_contract  # noqa: E402
 from m3_judge_core import (  # noqa: E402
@@ -66,7 +67,7 @@ def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--base-url",
         type=_loopback_url,
-        default=os.getenv("SHIMNACHI_LOCAL_URL", "http://127.0.0.1:18080"),
+        default=os.getenv(local_lane.variable("URL"), "http://127.0.0.1:18080"),
     )
     parser.add_argument("--model-id", required=True)
     parser.add_argument("--model-revision", required=True)
@@ -100,7 +101,7 @@ def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
 
 def provenance(args: argparse.Namespace) -> Dict[str, Any]:
     result = {
-        "backend": "shimnachi-local",
+        "backend": local_lane.route() + "-local",
         "runtime": "llama.cpp-http",
         "runtime_version": args.runtime_version,
         "model_id": args.model_id,
@@ -114,7 +115,7 @@ def provenance(args: argparse.Namespace) -> Dict[str, Any]:
         ),
         "schema_version": SCHEMA_VERSION,
         "quote_gate": "literal_verbatim_one_span_min_6_words/v1",
-        "route_id": "shimnachi/local",
+        "route_id": local_lane.model(),
         "transport": "private-loopback-ssh-tunnel",
         "admission_state": args.admission_state,
         "cloud_fallback": False,
@@ -207,7 +208,7 @@ def evaluate(
             request,
             route_provenance,
             status="policy_reject",
-            code="shimnachi_requires_local_default",
+            code="route_requires_local_default",
             latency_ms=0.0,
             retryable=False,
         )
@@ -222,7 +223,7 @@ def evaluate(
         )
 
     payload = {
-        "model": "shimnachi/local",
+        "model": local_lane.model(),
         "messages": _messages(request, args.prompt_profile),
         "temperature": 0.0,
         "max_tokens": args.max_tokens,
@@ -246,7 +247,7 @@ def evaluate(
             timeout=240.0,
         )
         if args.deployment_fingerprint and (
-            response.get("shimnachi", {}).get("deployment_fingerprint")
+            response.get(local_lane.route(), {}).get("deployment_fingerprint")
             != args.deployment_fingerprint
         ):
             raise ValueError("deployment_fingerprint_mismatch")
@@ -320,14 +321,15 @@ def evaluate(
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:
+    local_lane.use_names()
     args = parse_args(argv)
     route_provenance = provenance(args)
     if args.print_provenance:
         print(json.dumps(route_provenance, ensure_ascii=False, sort_keys=True))
         return 0
-    token = os.getenv("SHIMNACHI_LOCAL_TOKEN", "").strip()
+    token = os.getenv(local_lane.variable("TOKEN"), "").strip()
     if not token:
-        raise SystemExit("SHIMNACHI_LOCAL_TOKEN is required")
+        raise SystemExit("EIDETIC_LOCAL_TOKEN is required")
     for line in sys.stdin:
         if not line.strip():
             continue

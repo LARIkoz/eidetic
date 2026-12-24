@@ -66,7 +66,7 @@ in the same commit. `install.sh` and `update.sh` read the version from the badge
 ## Key invariants
 
 1. **Files are truth.** index.db is derived. Delete it → reindex → identical results.
-2. **Feedback rules always visible.** If a type=feedback memory exists, it MUST appear in memory-context.md. Truncation of feedback rules is a P3 violation.
+2. **Feedback rules always visible.** If a type=feedback memory exists, it MUST appear in memory-context.md (not files named by `EIDETIC_NOTE_PATHS`: those are search only and never written, `bin/note_paths.py`). Truncation of feedback rules is a P3 violation.
 3. **Compound before create.** Before writing a new memory, search FTS5 for existing memory on same topic. Update existing → don't duplicate.
 4. **Agent-extracted = 0.5x weight.** Memories you create are discounted vs. user-created ones. This prevents hallucination reinforcement loops.
 5. **Atomic writes.** Always use tempfile + os.replace(). Never write directly to a file that other hooks might read.

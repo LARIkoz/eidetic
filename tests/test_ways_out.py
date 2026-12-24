@@ -48,16 +48,18 @@ class WaysOutTest(unittest.TestCase):
         source = (REPO / "bin/export_vault.py").read_text()
         self.assertEqual(source.count('"claude-batch", "--prompt-file"'), source.count("tmp.write(egress_redact.redact("))
 
-    def test_neutral_names_beside_the_earlier_ones(self):
+    def test_settings_are_read_under_the_name_of_the_route_too(self):
         with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"EIDETIC_MEMORY_SYSTEM": root}):
-            for name in ("EIDETIC_SHARED_ROOT", "SHIMNACHI_LOCAL_URL"):
+            for name in ("EIDETIC_SHARED_ROOT", "EIDETIC_LOCAL_ROUTE", "EIDETIC_LOCAL_URL", "MY_ROUTE_LOCAL_URL"):
                 os.environ.pop(name, None)
             self.assertFalse(os.path.exists(local_lane.shared_root()))
-            Path(root, "local.env").write_text('EIDETIC_SHARED_ROOT="/some/where"\n')
+            self.assertEqual((local_lane.model(), local_lane.names()), ("local", ("local", "local")))
+            Path(root, "local.env").write_text('EIDETIC_SHARED_ROOT="/some/where"\nEIDETIC_LOCAL_ROUTE=my-route\n')
+            self.assertEqual((local_lane.model(), local_lane.names()), ("my-route/local", ("local", "my-route")))
             self.assertEqual(local_lane.shared_root(), "/some/where")
             os.environ["EIDETIC_LOCAL_URL"] = "http://x"
             local_lane.use_names()
-            self.assertEqual(os.environ["SHIMNACHI_LOCAL_URL"], "http://x")
+            self.assertEqual(os.environ["MY_ROUTE_LOCAL_URL"], "http://x")
 
     def test_a_store_built_through_the_engine_names_its_engine(self):
         inner = engine._embed()

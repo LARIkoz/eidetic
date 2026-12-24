@@ -566,7 +566,7 @@ class SignalsTest(Base):
             shutil.copytree(REPO / "bin", self.root / "bin", dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
         (self.root / "bin" / name).write_text(text)
 
-    LOCAL = {"EIDETIC_SIGNAL_SKIP_CLAUDE": "1", "EIDETIC_SIGNAL_LOCAL": "shimnachi",
+    LOCAL = {"EIDETIC_SIGNAL_SKIP_CLAUDE": "1", "EIDETIC_SIGNAL_LOCAL": "local",
              "EIDETIC_SIGNAL_LOCAL_ONLY": "1"}
 
     def test_every_turn_of_a_busy_hour_is_read_once(self):
@@ -615,7 +615,7 @@ class SignalsTest(Base):
             return subprocess.run(["/bin/bash", str(self.hook)], text=True, timeout=60, capture_output=True,
                                   env=dict(os.environ, EIDETIC_SIGNALS_NOW="1", **dict(self.LOCAL, EIDETIC_SIGNAL_LOCAL=choice)),
                                   input=json.dumps({"transcript_path": str(self.home / "t.jsonl")})).returncode
-        for choice in ("shimnachi", "local"):        # both names of the choice
+        for choice in ("my-route", "local"):        # any name of a route is the choice
             self.assertEqual(run(choice), 0)
             text = asked.read_text()
             self.assertIn("End.", text)
@@ -898,7 +898,7 @@ class SignalsTest(Base):
             ["/bin/bash", str(self.hook)], input=json.dumps({"transcript_path": str(transcript)}),
             text=True, capture_output=True, timeout=30,
             env=dict(os.environ, EIDETIC_SIGNALS_NOW="1", EIDETIC_SIGNAL_SKIP_CLAUDE="1",
-                     EIDETIC_SIGNAL_LOCAL="shimnachi", EIDETIC_SIGNAL_LOCAL_ONLY="1"))
+                     EIDETIC_SIGNAL_LOCAL="my-route", EIDETIC_SIGNAL_LOCAL_ONLY="1"))
         self.assertEqual(result.returncode, 75, result.stderr)
 
 

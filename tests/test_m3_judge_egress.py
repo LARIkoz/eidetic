@@ -20,7 +20,7 @@ class FakeSDK:
 
 
 class ExternalJudgeEgressTest(unittest.TestCase):
-    """An external judge (any provider but shimnachi) only ever sees redacted text."""
+    """An external judge (any provider but the local one) only ever sees redacted text."""
 
     def setUp(self):
         self.fake = FakeSDK()
@@ -46,12 +46,12 @@ class LocalJudgeRequestTest(unittest.TestCase):
     """The local lane sends the AC-0-measured request and keeps the literal quote gate."""
 
     def setUp(self):
-        import m3_judge_shimnachi_worker as worker
+        import m3_judge_local_worker as worker
         self.worker = worker
         self.sent = []
-        self._orig = (worker._post_json, m3_judge._LOCAL, os.environ.get("SHIMNACHI_LOCAL_TOKEN"))
+        self._orig = (worker._post_json, m3_judge._LOCAL, os.environ.get("LOCAL_LOCAL_TOKEN"))
         m3_judge._LOCAL = True
-        os.environ["SHIMNACHI_LOCAL_TOKEN"] = "test-token"
+        os.environ["LOCAL_LOCAL_TOKEN"] = "test-token"
         self.reply = {"entailed": True, "quote": "the amber worker stops after three consecutive failures"}
 
         def fake_post(url, token, payload, timeout):
@@ -62,15 +62,15 @@ class LocalJudgeRequestTest(unittest.TestCase):
     def tearDown(self):
         self.worker._post_json, m3_judge._LOCAL, token = self._orig
         if token is None:
-            os.environ.pop("SHIMNACHI_LOCAL_TOKEN", None)
+            os.environ.pop("LOCAL_LOCAL_TOKEN", None)
         else:
-            os.environ["SHIMNACHI_LOCAL_TOKEN"] = token
+            os.environ["LOCAL_LOCAL_TOKEN"] = token
 
     def test_request_matches_the_measured_contract(self):
         spans = ["Log: the amber worker stops after three consecutive failures and pages ops@example.com."]
         self.assertEqual(m3_judge.verdict("The amber worker stops after three failures.", spans), "entailed")
         payload = self.sent[0]
-        self.assertEqual(payload["model"], "shimnachi/local")
+        self.assertEqual(payload["model"], "local")
         self.assertEqual(payload["messages"][0]["content"],
                          self.worker.prompt_contract.prompt_text("m3-entailment-local-v6"))
         self.assertEqual((payload["temperature"], payload["max_tokens"], payload["seed"],

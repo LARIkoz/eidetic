@@ -50,10 +50,10 @@ def main() -> int:
         sys.path.insert(0, root)
     try:
         import m3_recall_miner
-        m3_recall_miner._ensure_shimnachi_class_token(root)  # noqa: SLF001
+        m3_recall_miner._ensure_local_token(root)  # noqa: SLF001
         from shared_api_cache import get_sdk
         res = get_sdk().chat_for_route(
-            provider="shimnachi", model="local", task="memory_mining", volume="bounded",
+            provider=local_lane.route(), model="local", task="memory_mining", volume="bounded",
             allow_same_family_failover=False,
             system=os.environ.get("EIDETIC_SIGNAL_SYSTEM", ""), user=prompt,
             max_tokens=1500, temperature=0.0,

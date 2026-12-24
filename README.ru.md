@@ -2,7 +2,7 @@
 
 # Eidetic: память Claude Code между сессиями и проектами
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.16.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.17.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Каждая сессия Claude Code начинается с пустого контекста. Eidetic добавляет к Claude Code долговременную память: берёт
 заметки, которые тот и так пишет о ваших проектах, и в начале каждой сессии показывает Claude ваши правила и самое
@@ -193,6 +193,7 @@ Eidetic не читает и не меняет ваш `CLAUDE.md`. Он доба
 | Контекст в начале сессии, поиск по словам, проверка на устаревшие заметки | включено | ничего |
 | Поиск по смыслу: находит заметку по содержанию, в том числе на другом языке | включён, только если его настроил установщик (Apple Silicon, Python 3.12+) | [поставить один пакет](docs/settings.md#semantic-search) и модель на 1–2 ГБ или на 130 МБ, если нужен только английский |
 | Автоматическая запись: модель читает ваши разговоры и сохраняет решения, правила и уроки | **выключена** | одна команда, [подробнее ниже](#автоматическая-запись) |
+| Папки с вашими заметками: поиск их находит, в них ничего не записывается | выключено | [одна строка в настройках](docs/settings.md#folders-of-your-own-notes) |
 | Экспорт в Obsidian: копия ваших заметок для чтения, связанных ссылками | выключен | [одна команда или папка для регулярного экспорта](docs/settings.md#obsidian-export) |
 
 В [Settings](docs/settings.md) описаны ещё две возможности: поиск по функциям вашего кода и перевод запросов.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daily view of Eidetic's local-only route (owner D9): is Shimnachi carrying the load?
+"""Daily view of Eidetic's local-only route (owner D9): is it carrying the load?
 
 Reads events/session-signals.log and events/m3_driver.log and prints, per UTC day:
 signal runs by route, M3 miner runs by proposal route and error, and judge verdicts
@@ -40,7 +40,7 @@ def main() -> int:
     path = os.path.join(events, "m3_driver.log")
     if os.path.exists(path):
         for line in open(path, errors="replace"):
-            if "REGISTERED judge=shimnachi/local prompt=m3-entailment-local-v6" in line:
+            if "REGISTERED judge=" in line and "local prompt=m3-entailment-local-v6" in line:
                 local_judge_seen = True
                 judge["registered"] += 1
                 continue
@@ -69,7 +69,7 @@ def main() -> int:
     print("\nM3 miner runs by proposal route:")
     for day in sorted(miner):
         print(f"  {day}  " + ", ".join(f"{k} {v}" for k, v in miner[day].most_common()))
-    print("\nM3 judge since it registered on shimnachi/local v6:")
+    print("\nM3 judge since it registered on the local route, v6:")
     print("  " + (", ".join(f"{k} {v}" for k, v in judge.most_common()) or "not registered yet"))
     return 0
 

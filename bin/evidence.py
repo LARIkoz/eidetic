@@ -78,6 +78,7 @@ def _acquire_under_retry(lock_fd):
     return False
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import note_paths  # noqa: E402
 try:
     import confidence as _C
 except ImportError:  # pragma: no cover
@@ -195,6 +196,8 @@ def append_event(card_path, event_type, actor=None, session_id=None, note="",
     if not events_enabled():
         return False
     if event_type not in _ACTOR_FOR:
+        return False
+    if note_paths.read_only(card_path):     # EIDETIC_NOTE_PATHS: read, never written
         return False
     if not card_path or not os.path.exists(card_path):
         from maintenance_status import note_failure

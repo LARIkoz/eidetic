@@ -31,6 +31,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import note_paths  # noqa: E402
 import usage_stats  # noqa: E402  (stdlib-only)
 
 # Cards already delivered by injection — never a pull-promote target, and never
@@ -113,6 +114,8 @@ def _set_status_archived(path, value="archived"):
     """Set top-level frontmatter status (index_impl reads `status:`/`state:`,
     explicit wins). Atomic temp+rename. Returns 'archived' | 'already' | 'skip'
     (no frontmatter / unreadable). Reversible: set status back to 'current'."""
+    if note_paths.read_only(path):         # EIDETIC_NOTE_PATHS: read, never written
+        return "skip"
     try:
         with open(path, encoding="utf-8") as f:
             text = f.read()

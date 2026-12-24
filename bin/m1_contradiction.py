@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import confidence as _C  # noqa: E402
 import evidence as _EV  # noqa: E402
 import index_impl as _IDX  # noqa: E402
+import note_paths  # noqa: E402
 from maintenance_status import note_failure
 
 try:
@@ -601,6 +602,12 @@ def run_on_ingest(conn, index_db_path, changed_paths):
             print(f"WARN: M1 skipped {path}: {e}", file=__import__("sys").stderr)
 
 
+def _notes(index_db_path):
+    """Files of EIDETIC_NOTE_PATHS: they are no cards, so nothing contradicts or revises them."""
+    root = _IDX.memory_system_from_db(index_db_path)
+    return {f for f in note_paths.files(root) if note_paths.read_only(f, root)}
+
+
 def neighbors_via_door(index_db_path, probe_text, exclude_paths=()):
     """Retrieve neighbors through the v1.1 door (S2). SOFT: [] if no vectors.db /
     no model (FR-1 no-op on an FTS-only install). Never raises."""
@@ -612,7 +619,7 @@ def neighbors_via_door(index_db_path, probe_text, exclude_paths=()):
         import engine
         with engine.open_index(vectors_db) as idx:
             return idx.neighbors(probe_text=probe_text, limit=M1_NEIGHBORS,
-                                 exclude_paths=set(exclude_paths))
+                                 exclude_paths=set(exclude_paths) | _notes(index_db_path))
     except Exception as exc:
         note_failure("neighbors", exc)
         return []

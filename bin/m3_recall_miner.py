@@ -340,8 +340,8 @@ def _proposal_provenance(result):
     }
 
 
-def _ensure_shimnachi_class_token(shared_root):
-    """Export Eidetic's OWN shimnachi class token for the SDK's local lane.
+def _ensure_local_token(shared_root):
+    """Export Eidetic's OWN token for the SDK's local lane.
 
     The shared runtime never picks a client class on a caller's behalf; each
     caller self-identifies. Explicit env always wins. Missing file is a silent
@@ -349,9 +349,9 @@ def _ensure_shimnachi_class_token(shared_root):
     """
     import local_lane
     local_lane.use_names()
-    if os.environ.get("SHIMNACHI_LOCAL_TOKEN", "").strip():
+    if os.environ.get(local_lane.variable("TOKEN"), "").strip():
         return
-    env_path = os.path.join(shared_root, "shimnachi-local", "runtime",
+    env_path = os.path.join(shared_root, local_lane.route() + "-local", "runtime",
                             "clients", "eidetic.env")
     try:
         with open(env_path, encoding="utf-8") as fh:
@@ -361,7 +361,7 @@ def _ensure_shimnachi_class_token(shared_root):
                     continue
                 name, value = line.split("=", 1)
                 name = name.strip()
-                if name in ("SHIMNACHI_LOCAL_TOKEN", "SHIMNACHI_LOCAL_URL"):
+                if name in (local_lane.variable("TOKEN"), local_lane.variable("URL")):
                     os.environ.setdefault(name, value.strip().strip('"').strip("'"))
     except OSError:
         pass
@@ -393,16 +393,16 @@ def mine_transcript(transcript_path, *, session_id=None, project_slug=""):
     shared_root = local_lane.shared_root()
     if shared_root not in sys.path:
         sys.path.insert(0, shared_root)
-    _ensure_shimnachi_class_token(shared_root)
+    _ensure_local_token(shared_root)
     try:
         from shared_api_cache import get_sdk
         sdk = get_sdk()
         # Owner decision D9 (2026-09-24, confirmed 2026-10-01): the owner's
-        # conversations are processed locally only. Pinned to shimnachi/local with
+        # conversations are processed locally only. Pinned to the local route with
         # no failover: the task chain's cloud lanes (Mistral) never see a
-        # transcript; when Shimnachi is down this session yields no candidates.
+        # transcript; when the gateway is down this session yields no candidates.
         # Never point this back at structured_classification (claude_batch failover).
-        res = sdk.chat_for_route(provider="shimnachi", model="local",
+        res = sdk.chat_for_route(provider=local_lane.route(), model="local",
                                  task="memory_mining", volume="bounded",
                                  allow_same_family_failover=False,
                                  system=SYSTEM, user=excerpt,

@@ -2,6 +2,18 @@
 
 All notable changes to Eidetic are documented here.
 
+## v5.17.0 (2026-12-25)
+
+- *Folders of your own notes* (`EIDETIC_NOTE_PATHS`, off by default). Search also finds notes that lie outside Eidetic's
+  folders, for example the decisions another program writes down. A file that is a list is found item by item, with the
+  date of the item. Nothing writes into these files, and they take no room at the start of a session. `EIDETIC_NOTE_CUT`
+  leaves a repeated tail of the lines out of the index. See [settings](docs/settings.md#folders-of-your-own-notes).
+- *Less memory at the end of a session.* The program that counts which notes were used read its whole log to find one
+  line: 545 MB of memory with a log of 225 MB. It reads from the end now: 18 MB.
+- *The experimental route to a model of your own has a neutral name.* The worker is now `bin/m3_judge_local_worker.py`. If
+  your gateway knows the route by another name than `local`, put that name into `EIDETIC_LOCAL_ROUTE`; the address and the
+  token are then also read under the earlier names of the variables.
+
 ## v5.16.0 (2026-12-24)
 
 - *A note found by meaning is no longer called nothing.* A question in another language than the notes shares no word with

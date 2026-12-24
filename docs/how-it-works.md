@@ -14,6 +14,8 @@
 - `~/.claude/agent-memory/`: the notes of subagents
 - `~/.claude/skills/*/SKILL.md`: your installed skills
 - `~/.claude/memory-system/memory/`: notes that belong to no project
+- folders and files of your own, if you [name them](settings.md#folders-of-your-own-notes): read only, found by search, not
+  shown at the start of a session
 
 Files named `MEMORY.md` and `BACKLOG.md` are left out: they are lists, and Claude Code loads the first one itself. A note
 is split at its headings, and long sections are split further, so a search returns the matching section.

@@ -9,7 +9,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
 
-import m3_judge_shimnachi_worker as worker  # noqa: E402
+import m3_judge_local_worker as worker  # noqa: E402
 from m3_judge_core import make_request  # noqa: E402
 
 
@@ -28,7 +28,7 @@ BASE_ARGS = [
 
 
 
-class ShimnachiWorkerTest(unittest.TestCase):
+class LocalWorkerTest(unittest.TestCase):
     def test_benchmark_admission_state_remains_default(self) -> None:
         args = worker.parse_args(BASE_ARGS)
         assert worker.provenance(args)["admission_state"] == "benchmark_only"
@@ -80,7 +80,7 @@ class ShimnachiWorkerTest(unittest.TestCase):
             worker,
             "_post_json",
             lambda *_args, **_kwargs: {
-                "shimnachi": {"deployment_fingerprint": "c" * 64},
+                "local": {"deployment_fingerprint": "c" * 64},
                 "choices": [
                     {
                         "message": {

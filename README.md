@@ -2,7 +2,7 @@
 
 # Eidetic: Claude Code memory across sessions and projects
 
-[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.16.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Test](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml/badge.svg)](https://github.com/LARIkoz/eidetic/actions/workflows/test.yml) [![Version](https://img.shields.io/badge/version-5.17.0-blue.svg)](CHANGELOG.md) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Every Claude Code session starts with an empty context. Eidetic gives Claude Code a long-term memory: it takes the notes
 Claude Code already writes about your projects, shows Claude your rules and the notes that matter at the start of each
@@ -189,6 +189,7 @@ tokens.
 | Context at session start, keyword search, checks for stale notes | on | nothing |
 | Semantic search: finds a note by meaning, also across languages | on only if the installer set it up (Apple Silicon, Python 3.12+) | [install one package](docs/settings.md#semantic-search) and a model of 1 to 2 GB, or 130 MB for English only |
 | Automatic capture: a model reads your conversations and files decisions, rules and lessons | **off** | one command, [see below](#automatic-capture) |
+| Folders of your own notes: search finds them, nothing writes into them | off | [one line in the settings](docs/settings.md#folders-of-your-own-notes) |
 | Export to Obsidian: a linked copy of your notes for reading | off | [one command, or a folder for regular export](docs/settings.md#obsidian-export) |
 
 [Settings](docs/settings.md) has two more options: search through the functions of your code, and translation of
