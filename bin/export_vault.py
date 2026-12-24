@@ -23,6 +23,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import egress_redact
+
 PROJECTS_GLOB = os.path.expanduser("~/.claude/projects/*/memory/*.md")
 
 
@@ -669,7 +671,7 @@ def polish_note(content, max_words=400, timeout=60, model=None):
         mode="w", suffix=".txt", prefix="eidetic-polish-", delete=False, encoding="utf-8"
     )
     try:
-        tmp.write(prompt)
+        tmp.write(egress_redact.redact(prompt))
         tmp.close()
         result = subprocess.run(
             ["claude-batch", "--prompt-file", tmp.name,
@@ -775,7 +777,7 @@ Notes:
 
     tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8")
     try:
-        tmp.write(prompt)
+        tmp.write(egress_redact.redact(prompt))
         tmp.close()
         result = subprocess.run(
             ["claude-batch", "--prompt-file", tmp.name, "--model", TOPIC_CLUSTER_MODEL],
@@ -890,7 +892,7 @@ Notes:
         mode="w", suffix=".txt", prefix="eidetic-synth-", delete=False, encoding="utf-8"
     )
     try:
-        tmp.write(prompt)
+        tmp.write(egress_redact.redact(prompt))
         tmp.close()
         result = subprocess.run(
             ["claude-batch", "--prompt-file", tmp.name, "--model", TOPIC_SYNTHESIS_MODEL],

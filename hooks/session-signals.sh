@@ -87,8 +87,9 @@ SIGNAL_AGY_VOICE="${EIDETIC_SIGNAL_AGY_VOICE:-}"
 SIGNAL_AGY_MODEL="${EIDETIC_SIGNAL_AGY_MODEL:-}"
 SIGNAL_AGY_TIMEOUT="${EIDETIC_SIGNAL_AGY_TIMEOUT:-90}"
 # Local route (owner decision D9: the owner's conversations are processed locally only).
-# EIDETIC_SIGNAL_LOCAL=shimnachi tries shimnachi/local first; EIDETIC_SIGNAL_LOCAL_ONLY=1
-# then forbids every cloud route, so a Shimnachi outage skips this run instead.
+# EIDETIC_SIGNAL_LOCAL=local tries the model of bin/local_lane.py first ("shimnachi" is the
+# earlier name of the choice); EIDETIC_SIGNAL_LOCAL_ONLY=1 then forbids every cloud route,
+# so an outage there skips this run instead.
 SIGNAL_LOCAL="${EIDETIC_SIGNAL_LOCAL:-}"
 SIGNAL_LOCAL_ONLY="${EIDETIC_SIGNAL_LOCAL_ONLY:-}"
 
@@ -160,7 +161,7 @@ find_claude_batch() {
         printf '%s\n' "$candidate"
         return 0
     fi
-    candidate="$HOME/Documents/cursore/skill-prompts/bin/claude-batch"
+    candidate="${EIDETIC_SHARED_ROOT:-/nonexistent}/skill-prompts/bin/claude-batch"
     if [ -x "$candidate" ]; then
         printf '%s\n' "$candidate"
         return 0
@@ -179,7 +180,7 @@ find_codex_batch() {
         printf '%s\n' "$candidate"
         return 0
     fi
-    candidate="$HOME/Documents/cursore/skill-prompts/bin/codex-batch"
+    candidate="${EIDETIC_SHARED_ROOT:-/nonexistent}/skill-prompts/bin/codex-batch"
     if [ -x "$candidate" ]; then
         printf '%s\n' "$candidate"
         return 0
@@ -366,10 +367,18 @@ fi
 # Claude Code JSONL stores role/content under message.*, while older tests used
 # top-level role/content. Support both. Keep parsing on complete JSONL lines and
 # do not fall back to raw tail; raw tool output is not safe extractor input.
-EXCERPT=$(python3 - "$TRANSCRIPT" << 'PYEOF' 2>/dev/null || true
+# Secrets and personal data are taken out here, once for every route: whatever model
+# answers, it is outside this machine. No redaction, no extraction.
+if ! PYTHONPATH="$MEMORY_SYSTEM/bin" python3 -c "import egress_redact" 2>/dev/null; then
+    signal_log "route=none status=failed reason=no-redaction"
+    exit 75
+fi
+EXCERPT=$(PYTHONPATH="$MEMORY_SYSTEM/bin" python3 - "$TRANSCRIPT" << 'PYEOF' 2>/dev/null || true
 import json
 import os
 import sys
+
+from egress_redact import redact
 
 path = sys.argv[1]
 # Read a LARGE tail (was 8000) and keep only the last 20 user/assistant turns.
@@ -428,7 +437,8 @@ try:
                 role = message.get('role', '')
                 content = content_text(message.get('content', ''))
                 if role in ('user', 'assistant') and content:
-                    lines.append(f'{role}: {content[:1500]}')
+                    # Before the cut: half a key matches no pattern any more.
+                    lines.append(f'{role}: {redact(content)[:1500]}')
             except Exception:
                 pass
 except OSError:
@@ -488,7 +498,7 @@ if [ -z "${EIDETIC_SIGNAL_SKIP_CLAUDE:-}" ] && [ "$SIGNAL_LOCAL_ONLY" != "1" ] \
     fi
 fi
 # A successful local or agy answer of EMPTY means "nothing notable": no second model is asked.
-if [ "$SIGNAL_ROUTE" = "none" ] && [ "$SIGNAL_LOCAL" = "shimnachi" ]; then
+if [ "$SIGNAL_ROUTE" = "none" ] && { [ "$SIGNAL_LOCAL" = "local" ] || [ "$SIGNAL_LOCAL" = "shimnachi" ]; }; then
     if LOCAL_RESULT=$(run_local_extraction "$PROMPT_FILE"); then
         RESULT=$(filter_signal_lines "$LOCAL_RESULT")
         SIGNAL_ROUTE="local"

@@ -36,6 +36,7 @@ _BIN_DIR = os.path.dirname(os.path.abspath(__file__))
 if _BIN_DIR not in sys.path:
     sys.path.insert(0, _BIN_DIR)
 import egress_redact  # noqa: E402
+import local_lane  # noqa: E402
 
 # --- canonical judge prompt (SOURCE of truth; the eval-fixture keeps a frozen
 #     copy for reproducibility) -------------------------------------------------
@@ -109,28 +110,18 @@ SPANS:
 # of 2026-09-24 measured (733/733 ok, 64/64 faithful filed, 0 noise, 0 partial): see
 # _shimnachi_v6_chat. No failover: when Shimnachi is down the claim is rejected now and
 # the next session tries again. Any other provider goes through the SDK (`strict_judge`).
-_JUDGE_PROVIDER = os.environ.get("EIDETIC_M3_JUDGE_PROVIDER", "shimnachi")
+_JUDGE_PROVIDER = os.environ.get("EIDETIC_M3_JUDGE_PROVIDER", "local")
 _JUDGE_MODEL = os.environ.get("EIDETIC_M3_JUDGE_MODEL", "local")
 _JUDGE_TASK = os.environ.get("EIDETIC_M3_JUDGE_TASK", "strict_judge")
-_LOCAL = _JUDGE_PROVIDER == "shimnachi"
+_LOCAL = _JUDGE_PROVIDER in local_lane.NAMES
 _LOCAL_PROMPT_VERSION = "m3-entailment-local-v6"
 # Verbatim-quote gate ON by default (AC-0 v2 "verified" mode: 0 leak at 71.9% recall).
 # Relax to raw-verdict (82.8% recall, still 0 leak on the eval) with =0.
 _REQUIRE_QUOTE = os.environ.get("EIDETIC_M3_JUDGE_REQUIRE_QUOTE", "1").strip() not in ("0", "false", "")
 
 
-def _real_home():
-    """The login home, immune to a clobbered $HOME (a sandbox run sets HOME to a
-    fake dir, but the shared SDK still lives under the real user's home)."""
-    try:
-        import pwd
-        return pwd.getpwuid(os.getuid()).pw_dir
-    except Exception:
-        return os.path.expanduser("~")
-
-
-# Where shared_api_cache is importable from. Env override wins; else the real home.
-_SHARED_ROOT = os.environ.get("EIDETIC_SHARED_ROOT") or os.path.join(_real_home(), "Documents/cursore")
+# Where shared_api_cache is importable from.
+_SHARED_ROOT = local_lane.shared_root()
 
 _JSON_RE = re.compile(r"\{.*?\}", re.DOTALL)
 _TOK_RE = re.compile(r"[\W_]+", re.UNICODE)

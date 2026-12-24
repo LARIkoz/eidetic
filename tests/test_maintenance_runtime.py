@@ -52,19 +52,21 @@ class MaintenanceRuntimeTest(unittest.TestCase):
         self.assertIn("custom store'", owned[0]["command"])
         self.assertEqual(settings["env"]["EIDETIC_CONFIDENCE_EVENTS"], "off")
 
-    def test_actual_installer_and_updater_registration_blocks(self):
+    def register(self, home):
+        result = subprocess.run([sys.executable, str(REPO / "bin/maintenance_hooks.py"), "register", str(REPO)],
+                                env=dict(os.environ, HOME=str(home)), capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_installer_and_updater_register_once(self):
         home = self.root / "home"
         settings_path = home / ".claude/settings.json"
         settings_path.parent.mkdir(parents=True)
         settings_path.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"command": "user-hook"}]}]}}))
-        for filename in ("install.sh", "bin/update.sh", "install.sh"):
-            source = (REPO / filename).read_text()
-            marker = 'EIDETIC_INSTALL_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 << \'PYEOF\'\n'
-            block = source.split(marker, 1)[1].split("\nPYEOF", 1)[0]
-            result = subprocess.run([sys.executable, "-c", block], env=dict(
-                os.environ, HOME=str(home), EIDETIC_INSTALL_MEMORY_SYSTEM=str(REPO)),
-                capture_output=True, text=True, timeout=5)
-            self.assertEqual(result.returncode, 0, result.stderr)
+        call = 'python3 "$MEMORY_SYSTEM/bin/maintenance_hooks.py" register "$MEMORY_SYSTEM"\n'
+        for filename in ("install.sh", "bin/update.sh"):
+            self.assertEqual((REPO / filename).read_text().count(call), 1)
+        for _ in range(3):
+            self.register(home)
         data = json.loads(settings_path.read_text())
         commands = [h["command"] for e in data["hooks"]["Stop"] for h in e["hooks"]]
         self.assertEqual(sum("semantic-maintenance.sh" in c for c in commands), 1)
@@ -153,13 +155,7 @@ class MaintenanceRuntimeTest(unittest.TestCase):
     def test_registration_creates_settings_on_first_install(self):
         home = self.root / "fresh-home"
         (home / ".claude").mkdir(parents=True)
-        source = (REPO / "install.sh").read_text()
-        marker = 'EIDETIC_INSTALL_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 << \'PYEOF\'\n'
-        block = source.split(marker, 1)[1].split("\nPYEOF", 1)[0]
-        p = subprocess.run([sys.executable, "-c", block], env=dict(
-            os.environ, HOME=str(home), EIDETIC_INSTALL_MEMORY_SYSTEM=str(REPO)),
-            capture_output=True, text=True, timeout=5)
-        self.assertEqual(p.returncode, 0, p.stderr)
+        self.register(home)
         settings = json.loads((home / ".claude/settings.json").read_text())
         self.assertIn("SessionStart", settings["hooks"])
         self.assertIn("Stop", settings["hooks"])

@@ -121,7 +121,8 @@ def _looks_sensitive(path: Path) -> bool:
 
 def _configured_vault_roots() -> Iterable[Path]:
     yield Path.home() / "Documents" / "eidetic-vault"
-    yield Path.home() / "Documents" / "cursore" / "eidetic-vault"
+    if os.environ.get("EIDETIC_VAULT_DIR", "").strip():
+        yield Path(os.environ["EIDETIC_VAULT_DIR"].strip()).expanduser()
     for raw in os.environ.get("EIDETIC_VAULT_ROOTS", "").split(":"):
         raw = raw.strip()
         if raw:

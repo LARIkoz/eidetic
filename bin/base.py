@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""eidetic base — manage attachable topic knowledge-bases (PULL), separate from your
+"""eidetic-base — manage attachable topic knowledge-bases (PULL), separate from your
 personal PUSH memory.
 
 A base is its OWN folder/git-repo: `docs/` (ingested) + `notes/` (curated) +
@@ -144,7 +144,7 @@ def resolve_base(arg):
     if reg and os.path.exists(os.path.join(reg, MANIFEST)):
         return reg
     sys.exit(f"error: no base named or at '{arg}' (no {MANIFEST} found). "
-             f"`eidetic base list` shows registered bases.")
+             f"`eidetic-base list` shows registered bases.")
 
 
 def read_manifest(base):
@@ -183,8 +183,8 @@ def cmd_init(args):
         _write_translate_lang(base, args.lang)
         print(f"  corpus language: {args.lang.strip().lower()} (cross-lingual queries translate into it)")
     print(f"created base '{name}' at {base}")
-    print(f"  next: add docs under {base}/docs/, then  eidetic base index {name}")
-    print(f"  attach:  eidetic base attach {name} --scope project")
+    print(f"  next: add docs under {base}/docs/, then  eidetic-base index {name}")
+    print(f"  attach:  eidetic-base attach {name} --scope project")
     return 0
 
 
@@ -265,7 +265,7 @@ def cmd_attach(args):
 def cmd_list(args):
     reg = _load_registry()
     if not reg:
-        print("no registered bases. create one: eidetic base init <name>")
+        print("no registered bases. create one: eidetic-base init <name>")
         return 0
     for name, path in sorted(reg.items()):
         live = os.path.exists(os.path.join(path, MANIFEST))
@@ -279,7 +279,7 @@ def cmd_doctor(args):
     db = os.path.join(base, "db", "index.db")
     vec = os.path.join(base, "db", "vectors.db")
     if not os.path.exists(db):
-        sys.exit(f"error: base not indexed yet (no {db}). run: eidetic base index {args.name}")
+        sys.exit(f"error: base not indexed yet (no {db}). run: eidetic-base index {args.name}")
     # don't report green on an EMPTY index — the canary's "skip" would otherwise hide a
     # base that was init'd but never indexed (or whose db was wiped).
     import sqlite3
@@ -290,7 +290,7 @@ def cmd_doctor(args):
         n_chunks = 0
     if n_chunks == 0:
         print(f"FAIL: base index is EMPTY (0 chunks) — add docs under {base}/docs/ then: "
-              f"eidetic base index {args.name}")
+              f"eidetic-base index {args.name}")
         return 2
     sys.path.insert(0, BIN)
     import canary

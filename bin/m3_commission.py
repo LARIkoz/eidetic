@@ -58,6 +58,8 @@ _BIN = os.path.dirname(os.path.abspath(__file__))
 if _BIN not in sys.path:
     sys.path.insert(0, _BIN)
 
+import egress_redact  # noqa: E402
+import local_lane  # noqa: E402
 import m3_dark_report as _report  # noqa: E402  (collect_lane_items — one collection path)
 
 try:
@@ -66,7 +68,7 @@ except Exception:  # pragma: no cover
     _LC = None
 
 COUNCIL_REPO = os.environ.get(
-    "CLI_COUNCIL_REPO", os.path.expanduser("~/Documents/cursore/cli-council"))
+    "CLI_COUNCIL_REPO", os.path.join(local_lane.shared_root(), "cli-council"))
 
 VERDICTS_FILE = "m3_commission.jsonl"
 RAW_FILE = "m3_commission_raw.jsonl"
@@ -123,7 +125,7 @@ _ROUND_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 PROMPT = """You are one independent judge on a 3-model commission verifying knowledge cards mined from coding-session transcripts before they enter a persistent memory wiki. Your job is to try to REFUTE the card against the LIVE evidence on this machine.
 
-EVIDENCE ROOTS (read-only): {home}/Documents/cursore (project repos + git history), {home}/.claude/projects/*/memory (memory wiki pages). If your tools allow, READ the relevant files or run git log/git show in the card's project repo to check the claim. If you cannot access tools, judge from internal consistency and say so in evidence_note.
+EVIDENCE ROOTS (read-only): {shared} (project repos + git history), {home}/.claude/projects/*/memory (memory wiki pages). If your tools allow, READ the relevant files or run git log/git show in the card's project repo to check the claim. If you cannot access tools, judge from internal consistency and say so in evidence_note.
 
 CARD (lane {lane}):
 - kind: {kind}
@@ -456,8 +458,13 @@ def _evidenced(v):
 
 
 def build_prompt(item):
+    return egress_redact.redact(_prompt(item))
+
+
+def _prompt(item):
     return PROMPT.format(
         home=os.path.expanduser("~"),
+        shared=local_lane.shared_root(),
         lane=item.get("lane") or "?",
         kind=item.get("kind") or "?",
         project_slug=item.get("project_slug") or "?",

@@ -231,8 +231,9 @@ def _cli_translate(query, target):
     codex = shutil.which("codex")
     if not codex:
         return None
+    from egress_redact import redact
     prompt = (f"Translate the following text to {target}. "
-              f"Output ONLY the translation on a single line, no quotes, no commentary:\n{query}")
+              f"Output ONLY the translation on a single line, no quotes, no commentary:\n{redact(query)}")
     try:
         r = subprocess.run([codex, "exec", "--skip-git-repo-check", prompt],
                            capture_output=True, text=True, timeout=45)

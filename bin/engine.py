@@ -288,18 +288,9 @@ class Index:
         }
 
     def stamp(self):
-        """Write model/dim/hash_scheme/fastembed_version meta stamps. Call after
-        a build so search's drift guard can detect an embedder change."""
-        emb = _embed()
-        for key, value in (
-            ("model", emb.MODEL_NAME),
-            ("dim", str(emb.VECTOR_DIM)),
-            ("hash_scheme", emb.HASH_SCHEME),
-            ("fastembed_version", emb._fastembed_version()),
-        ):
-            self._conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, value)
-            )
+        """Record which embedder built this store: model, dim, hash scheme, engine and its
+        release. Call after a build so search's drift guard can detect an embedder change."""
+        _embed()._stamp_geometry(self._conn)
         self._conn.commit()
 
     # reads -----------------------------------------------------------

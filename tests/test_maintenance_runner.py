@@ -398,6 +398,8 @@ class SignalsTest(Base):
         hooks.mkdir(parents=True)
         shutil.copy(REPO / "hooks/session-signals.sh", hooks)
         self.hook = hooks / "session-signals.sh"
+        (self.root / "bin").mkdir(exist_ok=True)
+        shutil.copy(REPO / "bin/egress_redact.py", self.root / "bin")   # without it nothing is sent
         self.read, self.codes = [], {}
 
         def read(transcript, project, start, following):
@@ -559,8 +561,8 @@ class SignalsTest(Base):
                 f.write(json.dumps({"message": {"role": "user", "content": "turn-%d." % i}}) + "\n")
 
     def fake_program(self, name, text):
-        if not (self.root / "bin").exists():
-            shutil.copytree(REPO / "bin", self.root / "bin", ignore=shutil.ignore_patterns("__pycache__"))
+        if not (self.root / "bin/compound.py").exists():
+            shutil.copytree(REPO / "bin", self.root / "bin", dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
         (self.root / "bin" / name).write_text(text)
 
     LOCAL = {"EIDETIC_SIGNAL_SKIP_CLAUDE": "1", "EIDETIC_SIGNAL_LOCAL": "shimnachi",
@@ -598,6 +600,30 @@ class SignalsTest(Base):
         path = self.root / "mark"
         path.write_text("{}\n{}\n".format(self.home / (name + ".jsonl"), self.home))
         return path
+
+    def test_no_secret_reaches_the_model(self):
+        asked = self.root / "asked"
+        self.fake_program("local_signal_extract.py", "import sys\nopen(%r, 'a').write(sys.stdin.read())\nprint('EMPTY')\n"
+                          % str(asked))
+        key = "sk-ant-" + "a1B2" * 12
+        with open(self.home / "t.jsonl", "a") as f:
+            for text in ("the key is " + key, "x" * 1480 + " " + key, "mail to someone@example.com. End."):
+                f.write(json.dumps({"message": {"role": "user", "content": text}}) + "\n")
+
+        def run(choice):
+            return subprocess.run(["/bin/bash", str(self.hook)], text=True, timeout=60, capture_output=True,
+                                  env=dict(os.environ, EIDETIC_SIGNALS_NOW="1", **dict(self.LOCAL, EIDETIC_SIGNAL_LOCAL=choice)),
+                                  input=json.dumps({"transcript_path": str(self.home / "t.jsonl")})).returncode
+        for choice in ("shimnachi", "local"):        # both names of the choice
+            self.assertEqual(run(choice), 0)
+            text = asked.read_text()
+            self.assertIn("End.", text)
+            self.assertNotIn("sk-ant", text)          # also not the half before the cut
+            self.assertNotIn("someone@example.com", text)
+            asked.unlink()
+        (self.root / "bin/egress_redact.py").write_text("raise ImportError\n")
+        self.assertEqual(run("local"), 75)
+        self.assertFalse(asked.exists())
 
     def test_signals_that_cannot_be_filed_are_kept(self):
         self.fake_program("local_signal_extract.py", "print('Decision: keep the queue.')\n")

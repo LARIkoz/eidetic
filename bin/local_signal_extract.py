@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the session-signal extraction prompt on shimnachi/local.
+"""Run the session-signal extraction prompt on a model of your own (local_lane.py).
 
 Owner decision D9 (2026-09-24, confirmed 2026-10-01): the owner's conversations are
 processed locally only. session-signals.sh pipes its prompt here when
-EIDETIC_SIGNAL_LOCAL=shimnachi. stdin: the transcript prompt; EIDETIC_SIGNAL_SYSTEM:
+EIDETIC_SIGNAL_LOCAL=local. stdin: the transcript prompt; EIDETIC_SIGNAL_SYSTEM:
 the extractor frame; stdout: the model's text. Exit 1 on any failure, never a
 fallback to another route.
 """
@@ -44,8 +44,8 @@ def main() -> int:
     prompt = sys.stdin.read()
     if not prompt.strip():
         return 1
-    root = os.environ.get("EIDETIC_SHARED_ROOT") or os.path.join(
-        os.path.expanduser("~"), "Documents/cursore")
+    import local_lane
+    root = local_lane.shared_root()
     if root not in sys.path:
         sys.path.insert(0, root)
     try:

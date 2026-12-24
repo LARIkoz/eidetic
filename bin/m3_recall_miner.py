@@ -347,6 +347,8 @@ def _ensure_shimnachi_class_token(shared_root):
     caller self-identifies. Explicit env always wins. Missing file is a silent
     no-op — the pinned local route then fails and the session yields no candidates.
     """
+    import local_lane
+    local_lane.use_names()
     if os.environ.get("SHIMNACHI_LOCAL_TOKEN", "").strip():
         return
     env_path = os.path.join(shared_root, "shimnachi-local", "runtime",
@@ -387,8 +389,8 @@ def mine_transcript(transcript_path, *, session_id=None, project_slug=""):
     excerpt = build_excerpt(turns)
     meta["excerpt_chars"] = len(excerpt)
 
-    shared_root = os.environ.get("EIDETIC_SHARED_ROOT") or os.path.join(
-        os.path.expanduser("~"), "Documents/cursore")
+    import local_lane
+    shared_root = local_lane.shared_root()
     if shared_root not in sys.path:
         sys.path.insert(0, shared_root)
     _ensure_shimnachi_class_token(shared_root)

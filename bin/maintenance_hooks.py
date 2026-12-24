@@ -101,7 +101,8 @@ def ours_alone(command, memory_system=""):
     if "&" in words[:-1]:
         return False
     at = [i for i, word in enumerate(words) if os.path.basename(word) in SCRIPTS]
-    return not at or at[0] == len(words) - 1   # without one: the launcher of an early version
+    # without one: the launcher of an early version. After it only output or "&" may follow.
+    return not at or all(re.fullmatch(r"&|\d?>>?(&\d|/dev/null)?|/dev/null", word) for word in words[at[0] + 1:])
 
 
 def _commands(entries):
