@@ -862,18 +862,21 @@ jobs:
           PATH="$tmp/fakebin:$PATH" bash hooks/smart-memory-inject.sh >/tmp/hook.out 2>/tmp/hook.err
           python3 - << 'PY'
           import os
+          import time
           from pathlib import Path
 
           memory_system = os.environ["EIDETIC_MEMORY_SYSTEM"]
-          log = Path(os.environ["HOOK_LOG"]).read_text(encoding="utf-8").splitlines()
+          path = Path(os.environ["HOOK_LOG"])
+          for _ in range(100):   # the code index runs beside the session start
+              if path.exists() and path.read_text(encoding="utf-8").endswith("\n"):
+                  break
+              time.sleep(0.1)
+          log = path.read_text(encoding="utf-8").splitlines()
           assert log[0].split("|") == [
               f"{memory_system}/db/index.db",
               os.getcwd(),
           ], log
-          assert log[1].split("|") == [
-              f"{memory_system}/db/index.db",
-              f"{memory_system}/db/vectors.db",
-          ], log
+          assert len(log) == 1, log   # vectors are the maintenance runner's work
           PY
 
       - name: Test SessionStart fallback uses current project MEMORY
@@ -1057,7 +1060,7 @@ jobs:
               f.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": leak}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh || [ $? -eq 75 ]   # 75: no model answered
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1302,7 +1305,7 @@ jobs:
           import os
           from pathlib import Path
 
-          files = list((Path(os.environ["EIDETIC_MEMORY_SYSTEM"]) / "signals").glob("*.md"))
+          files = list((Path(os.environ["EIDETIC_MEMORY_SYSTEM"]) / "memory/signals").glob("*.md"))
           assert len(files) == 1, files
           text = files[0].read_text(encoding="utf-8")
           assert "Decision: Prefix-filtered signal is stored." in text, text
@@ -1478,6 +1481,7 @@ jobs:
           conn.close()
 
           vec = embed.init_vector_db(vector_db)
+          embed._stamp_geometry(vec)
           vec.execute(
               "INSERT INTO vectors (chunk_id, path, name, section_heading, content_hash, embedding, mtime) VALUES (1, '/tmp/old.md', 'old', 'Old', 'stale', ?, 100)",
               (b"stale-vector",),
