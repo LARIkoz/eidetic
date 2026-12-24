@@ -33,5 +33,3 @@
 - [0004 Durable ingestion](adr/0004-core-owned-durable-ingestion.md) (accepted, not implemented)
 
 There is no public decision with the number 0002.
-
-Old working notes, kept for the record: [archive](archive/README.md).

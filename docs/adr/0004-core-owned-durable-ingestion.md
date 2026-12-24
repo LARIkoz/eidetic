@@ -163,9 +163,7 @@ curation, topic-base, direct importer, and external writer path. An all-or-
 nothing multi-target document transaction, or ingestion into a target shared
 with uncoordinated writers, requires a separate decision and recovery proof.
 
-The planning papers for this are no longer maintained; they are kept in the
-archive: [book manifest contract](../archive/eidetic-llm-wiki-ingestion/book-manifest-contract.md)
-and [writer inventory](../archive/eidetic-llm-wiki-ingestion/writer-inventory.md).
+This part was never built, and its planning papers are no longer kept here.
 
 ### Validate, preview, and submit authority
 
