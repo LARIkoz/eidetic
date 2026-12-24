@@ -72,7 +72,8 @@ def _remote_search(vectors_db, query, limit):
         os.environ["EIDETIC_VECTOR_COMMAND"], embed.geometry(), [query], 20, kind="query")
     if code == vector_remote.UNAVAILABLE:
         raise OtherMachineClosed(reason)
-    if code:
+    reason = reason or vector_remote.wrong(vectors, [], embed.VECTOR_DIM)
+    if reason:
         raise RuntimeError(reason)
     return embed.search(vectors_db, query, limit, blob=vectors[0])
 
@@ -389,8 +390,8 @@ def main(argv=None):
     ap.add_argument("--db", default=None, help="index.db used for usage logging (defaults to --index)")
     args = ap.parse_args(argv)
     db = args.db or args.index
-    from assemble_context import load_local_env   # a shell does not have these settings
-    load_local_env(os.path.dirname(os.path.dirname(os.path.abspath(args.index))))
+    from maintenance_runner import load_settings   # a shell does not have these settings
+    load_settings(os.path.dirname(os.path.dirname(os.path.abspath(args.index))))
 
     emb = embed_canary(args.index, args.vectors)
     _emit("CANARY_EMBED", emb)

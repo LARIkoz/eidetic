@@ -332,7 +332,7 @@ class ConcernsTest(Base):
         note((100, 3), 0)
         note((101, 4), 20)            # more of them, the first still waits
         self.assertEqual(len(self.said(23)), 1)
-        self.assertEqual(self.said(25)[0], ("warn", "4 texts have no vector, the first"[:32]))
+        self.assertEqual(self.said(25)[0], ("warn", "4 texts are without a vector, and"[:32]))
         note((101, 0), 26)
         note((102, 1), 27)            # all were served in between
         self.assertEqual(len(self.said(50)), 1)
@@ -352,6 +352,9 @@ class ConcernsTest(Base):
         off = [("note", "Automatic capture is off (it was")]
         self.assertEqual(self.said(100), off)
         os.environ["EIDETIC_SIGNALS"] = "on"
+        self.assertEqual(self.said(), [])               # nobody has looked yet: no guess
+        with mock.patch.object(runner.time, "time", lambda: self.now - 90 * 3600):
+            runner.note_waiting(self.root, self.state())
         self.assertEqual(self.said(), [("note", "Automatic capture is on, but the")])   # nothing to read
         self.log((30, "route=local lines=2"), (20, "route=local lines=0"), (1, "route=local status=failed"),
                  (1, "route=skipped-local-only lines=0"))
@@ -365,7 +368,12 @@ class ConcernsTest(Base):
 
     def test_capture_switched_on_a_moment_ago(self):
         (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\n")
+        (self.root / "signals-queue").mkdir()
+        (self.root / "signals-queue/one.jsonl.mark").touch()
+        runner.note_waiting(self.root, self.state())
         self.assertEqual(self.said(), [])
+        (self.root / "local.env").write_text("EIDETIC_SIGNALS=on\nX=1\n")   # another line hides nothing
+        self.assertEqual(self.said(25), [("warn", "Automatic capture is on, but has")])
 
 
 class SignalsTest(Base):

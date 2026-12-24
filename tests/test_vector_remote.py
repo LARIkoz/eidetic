@@ -88,6 +88,11 @@ class RemoteTest(unittest.TestCase):
         self.asked = []
         self.assertEqual((self.run_remote(), self.asked), (0, []))   # nothing new asks nobody
 
+    def test_a_given_vector_never_loads_the_model(self):
+        with mock.patch.object(embed, "embed_query_texts", side_effect=AssertionError("no model here")):
+            embed.search(self.vectors, "x", 3, blob=vector("n d h one"))
+            self.assertEqual(embed.search(self.vectors, "x", 3, blob=b""), [])
+
     def test_a_part_of_the_answer_is_a_part_of_the_work(self):
         self.change = lambda a: dict(a, vectors=a["vectors"][:4])
         self.assertEqual(self.run_remote(), 0)
@@ -246,7 +251,12 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.at(9), [])                       # nothing to index yet
         (self.root / "db").mkdir()
         (self.root / "db/index.db").touch()
+        self.result = (75, "busy")
         self.assertEqual(self.at(9), ["remote"])
+        self.assertEqual(self.at(34), ["remote", "model"])     # no store after a day: the model here makes one
+        self.assertIn("All texts are without", runner.concerns(self.root, self.now + 34 * 3600)[0][1])
+        del os.environ["EIDETIC_VECTOR_COMMAND"]               # search by words only is no fault
+        self.assertEqual([c for c in runner.concerns(self.root, self.now + 34 * 3600) if c[0] == "warn"], [])
 
     def test_quiet_ranges_hold_for_the_model_here(self):
         self.queue = 1   # semantic checks need it

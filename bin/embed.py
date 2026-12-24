@@ -628,7 +628,7 @@ def search(vector_db_path, query, limit=5, blob=None):
     try:
         if not _vector_meta_ok(vec_conn):
             return []  # drift detected + warned; fail safe to FTS-only
-        blobs = [blob] if blob else embed_query_texts([query])
+        blobs = [blob] if blob is not None else embed_query_texts([query])
         if not blobs:
             return []
         q_vec = np.frombuffer(blobs[0], dtype=np.float32)

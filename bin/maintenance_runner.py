@@ -321,8 +321,8 @@ def model_wanted(root, state):
     if events_enabled() and semantic_queue(root):
         return True   # needs the model here; it takes waiting texts along
     since = stored(state.get("remote", {}), "failing_since")
-    if remote_command() and not (since and time.time() - since >= REMOTE_SILENT):
-        return False
+    if remote_command():
+        return bool(since and time.time() - since >= REMOTE_SILENT and texts_waiting(root))
     gap = vector_gap(root)
     return bool(gap and gap[1])
 
@@ -493,11 +493,15 @@ def run_all(root):
 
 
 def note_waiting(root, state):
-    """Since when some text has been without a vector; asked after the vector steps."""
-    gap, record = vector_gap(root), state.setdefault("texts", {})
-    waits = bool(gap and gap[1])
-    if gap and waits != bool(stored(record, "waiting_since")):
-        record["waiting_since"] = time.time() if waits else 0
+    """Since when some text has been without a vector, asked after the vector steps,
+    and since when capture is on: the doctor measures both from here."""
+    record, before = state.setdefault("texts", {}), dict(state.get("texts", {}))
+    known = vector_gap(root) is not None or bool(remote_command() and texts_waiting(root))
+    for key, holds in (("waiting_since", bool(texts_waiting(root)) if known else None),
+                       ("capture_since", not switched_off(root))):
+        if holds is not None and holds != bool(stored(record, key)):
+            record[key] = time.time() if holds else 0
+    if record != before:
         save_state(root, state)
 
 
@@ -756,9 +760,10 @@ def vector_gap(root):
 
 
 def texts_waiting(root):
-    """Like vector_gap(), but a store that is not there yet lacks every text."""
+    """Like vector_gap(), but where another machine computes them, a store that is
+    not there yet lacks every text. Elsewhere it means search by words only."""
     gap = vector_gap(root)
-    if gap is None and not (root / "db" / "vectors.db").exists() and (root / "db" / "index.db").exists():
+    if gap is None and remote_command() and not (root / "db" / "vectors.db").exists() and (root / "db" / "index.db").exists():
         return REMOTE_MOST + 1
     return gap[1] if gap else 0
 
@@ -864,10 +869,12 @@ def concerns(root, now=None):
         found.append(("fail", "The last refresh of the text index failed ({}). New notes are not found yet; {}.".format(
             index.get("error", ""), "the last good refresh was {} ago".format(age_text(now - good)) if good
             else "there has been no good one")))
-    gap, since = vector_gap(root), stored(state.get("texts", {}), "waiting_since")
-    if gap and gap[1] and since and now - since > TOO_LONG:
-        found.append(("warn", "{} texts have no vector, the first has waited {}. Search by words finds them, "
-                      "search by meaning does not.".format(gap[1], age_text(now - since))))
+    since = stored(state.get("texts", {}), "waiting_since")
+    if since and now - since > TOO_LONG and texts_waiting(root):
+        gap = vector_gap(root)
+        found.append(("warn", "{} without a vector, and there have been some for {}. Search by words finds them, "
+                      "search by meaning does not.".format(
+                          "{} texts are".format(gap[1]) if gap else "All texts are", age_text(now - since))))
     if switched_off(root):
         why = [name for name in (".maintenance-off", ".signals-off") if (root / name).exists()]
         found.append(("note", "Automatic capture is off ({}): conversations give no lessons.".format(
@@ -875,8 +882,9 @@ def concerns(root, now=None):
         return found
     last, empty = last_capture(root)
     # Switched on a moment ago is not a day without a result.
-    begin = max(last, mtime(root / "local.env") or 0)
-    if now - begin > TOO_LONG:
+    since = stored(state.get("texts", {}), "capture_since")
+    begin = max(last, since)
+    if since and now - begin > TOO_LONG:
         waiting = len(list((root / "signals-queue").glob("*.m*")))
         if not waiting and not empty:
             found.append(("note", "Automatic capture is on, but there was no conversation to read."))

@@ -113,10 +113,11 @@ class EmbedCanaryTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"EIDETIC_VECTOR_COMMAND": "other"}), \
                 mock.patch.object(vector_remote, "ask", ask), \
                 mock.patch.object(embed, "embed_query_texts", side_effect=AssertionError("no model here")), \
+                mock.patch.object(vector_remote, "wrong", lambda v, known, dim: "" if v == [b"v"] else "size"), \
                 mock.patch.object(embed, "search", lambda v, q, k, blob: [(1.0, self.card, "", q)] if blob else []):
             self.card = canary.pick_canary_card(self.vdb)[0]
             for self.answer, status in (((0, "", [b"v"]), "ok"), ((75, "busy, load 9", []), "skip"),
-                                        ((1, "x", []), "fail")):
+                                        ((1, "x", []), "fail"), ((0, "", [b""]), "fail")):
                 result = canary.embed_canary("idx", self.vdb)
                 self.assertEqual(result["status"], status, result)
         self.assertEqual(set(seen), {("other", "query")})
