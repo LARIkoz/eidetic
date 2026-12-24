@@ -23,7 +23,8 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_VAULT_INTERVAL        seconds between exports (3600)
   EIDETIC_MAX_PRESSURE_LEVEL    macOS memory pressure level allowed (1)
   EIDETIC_MIN_FREE_PCT          free memory percent needed (20)
-  EIDETIC_MAX_LOAD_PER_CORE     load average per core allowed, 0 = ignore (4)
+  EIDETIC_MAX_LOAD_PER_CORE     load average per core allowed, 0 = ignore (4); not for the model
+  EIDETIC_VECTOR_MAX_LOAD_PER_CORE  the same for loading the model, 0 = ignore (1)
   EIDETIC_VECTOR_INTERVAL       least seconds between two model loads (10800)
   EIDETIC_VECTOR_MIN_FREE_PCT   free memory percent needed for the model (40)
   EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45;
@@ -214,10 +215,22 @@ def busy_reason(model=False):
     if free < (number("EIDETIC_VECTOR_MIN_FREE_PCT", 40) if model
                else number("EIDETIC_MIN_FREE_PCT", 20)):
         return "{:.0f}% memory free".format(free)
-    limit = number("EIDETIC_MAX_LOAD_PER_CORE", 4)
+    # Its own limit: a computer that is always busy may ignore the load for the text
+    # index, and that must not start the model in the middle of somebody's work.
+    limit = number("EIDETIC_VECTOR_MAX_LOAD_PER_CORE", 1) if model else number("EIDETIC_MAX_LOAD_PER_CORE", 4)
     if limit and load > limit:
         return "load {:.1f} per core".format(load)
     return ""
+
+
+def model_limits():
+    """When the model may start on this computer, for doctor.sh."""
+    load = number("EIDETIC_VECTOR_MAX_LOAD_PER_CORE", 1)
+    quiet = os.environ.get("EIDETIC_VECTOR_QUIET", "").strip()
+    return "the model starts here only with {:g} % of memory free, {}{}".format(
+        number("EIDETIC_VECTOR_MIN_FREE_PCT", 40),
+        "at most {:g} load per core".format(load) if load else "AT ANY LOAD (EIDETIC_VECTOR_MAX_LOAD_PER_CORE=0)",
+        ", not at " + quiet if quiet else "")
 
 
 def _stop_group(process):

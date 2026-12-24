@@ -348,6 +348,16 @@ class SemanticMaintenanceTest(unittest.TestCase):
         self.assertEqual(first, [{"stage": "model", "reason": "RuntimeError"}])
         self.assertEqual(second, [])
 
+    def test_cards_of_today_waiting_for_the_night_are_no_fault(self):
+        import maintenance_status as ms
+        status = {"failed_count": 0, "last_completed_at": 1000.0}
+        self.assertFalse(ms.in_turn(status, self.db, 2000))              # nobody works the queue
+        (self.root / ".maintenance-heartbeat").touch()
+        self.assertTrue(ms.in_turn(status, self.db, 2000))
+        self.assertFalse(ms.in_turn(status, self.db, 1000 + ms.PATIENCE))
+        self.assertFalse(ms.in_turn(dict(status, failed_count=1), self.db, 2000))
+        self.assertFalse(ms.in_turn(dict(status, last_completed_at=None), self.db, 2000))
+
     def test_card_lock_contention_retains_trigger(self):
         from contextlib import contextmanager
         @contextmanager

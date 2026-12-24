@@ -191,7 +191,7 @@ if [ -f "$DB" ] && [ -f "$SCRIPT_DIR/maintenance_status.py" ]; then
     SEMANTIC_EXIT=$?
     if [ "$SEMANTIC_EXIT" = 0 ]; then
         ok "$SEMANTIC_STATUS"
-    elif [ "$SEMANTIC_EXIT" = 3 ]; then
+    elif [ "$SEMANTIC_EXIT" = 3 ] || [ "$SEMANTIC_EXIT" = 4 ]; then
         note "$SEMANTIC_STATUS"
     else
         warn "$SEMANTIC_STATUS" "bash $MEMORY_SYSTEM/bin/index.sh --incremental"
@@ -203,6 +203,10 @@ hdr "Vectors & embedding model"
 if [ "$NO_MODEL" = none ]; then
     note "not used here (EIDETIC_NO_MODEL is set)"
 elif [ -f "$VDB" ]; then
+    LIMITS=$(python3 -c "import sys; sys.path.insert(0,'$SCRIPT_DIR')
+import maintenance_runner as m; m.load_settings(m.memory_root())
+print('' if m.no_model() else m.model_limits())" 2>/dev/null)
+    [ -z "$LIMITS" ] || note "$LIMITS"
     VCOUNT=$(sqlite3 "$VDB" "SELECT COUNT(*) FROM vectors" 2>/dev/null || echo "?")
     VMODEL=$(sqlite3 "$VDB" "SELECT value FROM meta WHERE key='model'" 2>/dev/null || echo "")
     [ -n "$VMODEL" ] && ok "vectors.db: $VCOUNT vectors, model=$VMODEL" || warn "vectors.db: $VCOUNT vectors, NO model stamp" "rebuild: bash $MEMORY_SYSTEM/bin/index.sh --full"

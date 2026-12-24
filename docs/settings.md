@@ -247,9 +247,10 @@ Optional work waits while memory is short or the machine is busy:
 | ----------------------------- | ------- | ------------------------------------------------------ |
 | `EIDETIC_VECTOR_INTERVAL`     | 10800   | least number of seconds between two loads of the model |
 | `EIDETIC_VECTOR_MIN_FREE_PCT` | 40      | free memory in percent needed to load the model        |
+| `EIDETIC_VECTOR_MAX_LOAD_PER_CORE` | 1  | highest load per core at which the model may start; 0 ignores the load |
 | `EIDETIC_VECTOR_QUIET`        | unset   | no model at these times, for example `09:00-18:00`; separate several with commas |
 | `EIDETIC_MIN_FREE_PCT`        | 20      | free memory in percent needed for other optional work  |
-| `EIDETIC_MAX_LOAD_PER_CORE`   | 4       | highest load per core; 0 ignores the load              |
+| `EIDETIC_MAX_LOAD_PER_CORE`   | 4       | highest load per core for everything but the model; 0 ignores the load |
 
 All settings of the process are listed at the top of [`bin/maintenance_runner.py`](../bin/maintenance_runner.py).
 

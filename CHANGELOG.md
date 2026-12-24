@@ -19,6 +19,12 @@ All notable changes to Eidetic are documented here.
 - *Fix: a full rebuild kept nothing of a file it could not read at that moment.* It takes the rows of the old index then, as the
   hourly run already did.
 
+- *The model has a load limit of its own* (`EIDETIC_VECTOR_MAX_LOAD_PER_CORE`, 1 per core). It used the limit of the other
+  background work, so a computer that ignores the load for the text index would have loaded the model at any load as well. The
+  doctor names the limits. A machine that computes vectors for another one keeps `EIDETIC_MAX_LOAD_PER_CORE`.
+- *The doctor no longer calls a computer degraded because the semantic checks of today wait for the calm hours.* It does
+  after two days without a finished run, or when a check failed.
+
 ## v5.16.0 (2026-12-24)
 
 - *A note found by meaning is no longer called nothing.* A question in another language than the notes shares no word with

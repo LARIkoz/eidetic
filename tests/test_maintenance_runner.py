@@ -903,10 +903,20 @@ class SignalsTest(Base):
 
 
 class LimitsTest(Base):
-    def reason(self, level, free, load, **settings):
+    def reason(self, level, free, load, model=False, **settings):
         with mock.patch.object(runner, "pressure", lambda: (level, free, load)), \
                 mock.patch.dict(os.environ, settings):
-            return runner.busy_reason()
+            return runner.busy_reason(model)
+
+    def test_the_model_has_a_load_limit_of_its_own(self):
+        ignored = {"EIDETIC_MAX_LOAD_PER_CORE": "0"}
+        self.assertEqual(self.reason(1, 50, 0.9, model=True, **ignored), "")
+        self.assertIn("load 1.1", self.reason(1, 50, 1.1, model=True, **ignored))
+        self.assertIn("load 1.1", self.reason(1, 50, 1.1, model=True, EIDETIC_VECTOR_MAX_LOAD_PER_CORE="nan"))
+        self.assertEqual(self.reason(1, 50, 70, **ignored), "")
+        self.assertEqual(self.reason(1, 50, 2, model=True, EIDETIC_VECTOR_MAX_LOAD_PER_CORE="3"), "")
+        with mock.patch.dict(os.environ, {"EIDETIC_VECTOR_MAX_LOAD_PER_CORE": "0"}):
+            self.assertIn("AT ANY LOAD", runner.model_limits())
 
     def test_limits(self):
         self.assertEqual(self.reason(1, 50, 1), "")

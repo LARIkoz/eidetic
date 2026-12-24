@@ -51,6 +51,19 @@ def read_status(db_path):
             "last_completed_at": status.get("last_completed_at")}
 
 
+PATIENCE = 2 * 86400     # the background run needs a calm hour outside EIDETIC_VECTOR_QUIET, usually once a night
+
+
+def in_turn(status, db_path, now):
+    """True when the background run keeps the queue, nothing failed and it was emptied lately:
+    cards of today then wait for the night, and there is nothing to repair."""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(db_path)))
+    last = status["last_completed_at"]
+    return bool(os.path.exists(os.path.join(root, ".maintenance-heartbeat")) and not status["failed_count"]
+                and last is not None and 0 <= now - last < PATIENCE)
+
+
 if __name__ == "__main__":
     import json
     import sys
@@ -63,12 +76,15 @@ if __name__ == "__main__":
             reasons = sorted({i["stage"] + "=" + i["reason"]
                               for row in status["failures"].values() for i in row["issues"]})
             paused = " (paused for this caller; queue retained)" if not status["enabled_for_caller"] and status["pending_count"] else ""
+            if status["enabled_for_caller"] and status["pending_count"] and in_turn(status, sys.argv[1], time.time()):
+                paused = "; they wait for the next calm hour of the background run"
             print(f"semantic queue: {status['pending_count']} pending, "
                   f"{status['failed_count']} with failure evidence; last completed {age}{paused}"
                   + ("; " + "; ".join(reasons) if reasons else ""))
         else:
             print(json.dumps(status, indent=2))
-        sys.exit((1 if status["enabled_for_caller"] else 3) if status["pending_count"] else 0)
+        sys.exit(0 if not status["pending_count"] else 3 if not status["enabled_for_caller"]
+                 else 4 if in_turn(status, sys.argv[1], time.time()) else 1)
     except Exception as exc:
         print(f"semantic status unavailable: {type(exc).__name__}", file=sys.stderr)
         sys.exit(2)

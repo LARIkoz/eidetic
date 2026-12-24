@@ -121,6 +121,8 @@ def main():
     from maintenance_runner import busy_reason
     from model_run import memory_critical
     question = request.get("kind") == "query"
+    # The strict limit of a computer somebody works on is not meant for this one.
+    os.environ.setdefault("EIDETIC_VECTOR_MAX_LOAD_PER_CORE", os.environ.get("EIDETIC_MAX_LOAD_PER_CORE", "4"))
     reason = question_reason() if question else busy_reason(model=True)
     if reason:
         print(REFUSAL + "busy, " + reason, file=sys.stderr)

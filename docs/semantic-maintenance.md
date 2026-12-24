@@ -55,7 +55,8 @@ python3 bin/maintenance_status.py ~/.claude/memory-system/db/index.db
 
 Exit 0 means an empty queue, 1 means active pending work, 2 means status
 unavailable, and 3 means the queue is paused for this caller because confidence
-events are disabled in its environment. A disabled caller preserves another
+events are disabled in its environment. 4 means that the cards wait for the next calm hour of the
+background run, which finished some work within the last two days; the doctor does not count that as a fault. A disabled caller preserves another
 client's pending work. Fresh disabled indexing does not enqueue semantic work.
 The derived `schema_meta` record `semantic_maintenance_status_v1` retains failure
 stage/class per pending path, the latest attempt, and the last time at least one path completed.
