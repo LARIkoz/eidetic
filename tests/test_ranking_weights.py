@@ -18,7 +18,9 @@ import search_impl as si  # noqa: E402
 import export_vault as ev  # noqa: E402
 
 GOLDEN_EVIDENCE = {"validated": 1.0, "observed": 0.7, "hypothesis": 0.4}
-GOLDEN_SOURCE = {"user-explicit": 1.0, "agent-extracted": 0.5, "system-generated": 0.3, "imported": 0.3}
+GOLDEN_SOURCE = {"user-explicit": 1.0, "agent-extracted": 0.5, "system-generated": 0.3, "imported": 0.3,
+    "note-folder": 1.0,   # notes the user names in EIDETIC_NOTE_PATHS: their own words
+}
 
 
 class RankingWeightsTest(unittest.TestCase):
