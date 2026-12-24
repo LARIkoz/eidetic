@@ -173,7 +173,7 @@ if [ "$TRANSLATE_BACKEND" = "apple" ] || { [ "$TRANSLATE_BACKEND" = "auto" ] && 
     else
         echo "     ⚠ Apple ru→en pack NOT installed (one-time, GUI-only — cannot be scripted):"
         echo "        System Settings → General → Translation Languages → add Russian (~tens of MB)."
-        echo "        Until then, apple/auto falls back to opusmt/cli/native (fail-open)."
+        echo "        Until then, queries are searched untranslated (auto takes opusmt if it is there)."
     fi
 fi
 

@@ -349,11 +349,12 @@ if [ -n "$TR_INFO" ]; then
     # apple is actually in play. <lang> is the resolved corpus/configured source language
     # (not hardcoded ru). The pack is a macOS system asset downloaded once via System
     # Settings; it cannot be scripted, so the doctor must name the pair.
-    if [ "$TR_CFG" = "apple" ] || [ "$TR_RES" = "apple" ]; then
+    if [ "$TR_CFG" = "apple" ] || [ "$TR_RES" = "apple" ] \
+        || { [ "$TR_CFG$TR_RES" = "autoNone" ] && [ "$(uname)" = "Darwin" ]; }; then
         if [ "$TR_A" = "Y" ]; then
             ok "Apple translation pack ${TR_LANG}→en: installed ✓"
         else
-            warn "Apple translation pack ${TR_LANG}→en: NOT installed — apple backend falls back to opusmt/cli/native" "download the '${TR_LANG}' language: System Settings → General → Translation Languages (one-time, ~tens of MB)"
+            warn "Apple translation pack ${TR_LANG}→en: NOT installed — queries are searched untranslated" "download the '${TR_LANG}' language: System Settings → General → Translation Languages (one-time, ~tens of MB)"
         fi
     fi
     # §3.6 — FUNCTIONALLY test the translator (not just availability): the canary

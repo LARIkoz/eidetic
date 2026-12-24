@@ -95,7 +95,7 @@ class ResolveBackend(unittest.TestCase):
     def test_unknown_backend_is_none(self):
         self.assertIsNone(translate.resolve_backend("googletranslate"))
 
-    def test_auto_prefers_apple_then_opusmt_then_cli(self):
+    def test_auto_prefers_apple_then_opusmt_and_never_an_outside_service(self):
         with mock.patch.object(translate, "apple_available", return_value=True), \
              mock.patch.object(translate, "opusmt_available", return_value=True), \
              mock.patch.object(translate, "cli_available", return_value=True):
@@ -107,11 +107,8 @@ class ResolveBackend(unittest.TestCase):
         with mock.patch.object(translate, "apple_available", return_value=False), \
              mock.patch.object(translate, "opusmt_available", return_value=False), \
              mock.patch.object(translate, "cli_available", return_value=True):
-            self.assertEqual(translate.resolve_backend("auto"), "cli")
-        with mock.patch.object(translate, "apple_available", return_value=False), \
-             mock.patch.object(translate, "opusmt_available", return_value=False), \
-             mock.patch.object(translate, "cli_available", return_value=False):
             self.assertIsNone(translate.resolve_backend("auto"))
+            self.assertEqual(translate.resolve_backend("cli"), "cli")
 
 
 class TranslateFailOpen(unittest.TestCase):

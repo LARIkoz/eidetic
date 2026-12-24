@@ -15,9 +15,10 @@ Backends:
   opusmt  Helsinki Opus-MT via CTranslate2 (portable, offline, Linux + macOS).
           Lazy `pip: ctranslate2 sentencepiece huggingface_hub` + a ~75MB INT8
           model. ru→en only in v1.
-  cli     codex CLI (zero-install fallback; network + latency). Best-effort.
+  cli     codex CLI (zero-install; network + latency). Best-effort. Only when named:
+          it sends the text of every such query to an outside service.
   off     no translation (default — search is byte-identical to no-feature).
-  auto    prefer apple (macOS + pack installed) → opusmt (ct2 + model) → cli → None.
+  auto    prefer apple (macOS + pack installed) → opusmt (ct2 + model) → None.
 
 Selection: env EIDETIC_QUERY_TRANSLATE, else the `.translate_backend` file at the
 memory-system root, else "off".
@@ -267,9 +268,7 @@ def resolve_backend(name=None):
             return "apple"
         if opusmt_available():
             return "opusmt"
-        if cli_available():
-            return "cli"
-        return None
+        return None   # never cli: queries leave this machine only when somebody asked for it
     return name if name in _BACKENDS else None
 
 

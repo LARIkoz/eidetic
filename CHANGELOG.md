@@ -15,6 +15,9 @@ All notable changes to Eidetic are documented here.
   waited for a vector for more than a day, and when automatic capture is on but has found nothing for more than a day.
   Capture that is off is a note, not a fault. A session start shows the last two as well.
 - `EIDETIC_VECTOR_QUIET` takes several ranges, separated by commas.
+- *Query translation: `auto` no longer falls back to the Codex command line.* A Mac whose Apple language pack had gone
+  sent every non-English query to an outside service, and mostly got no answer. `cli` still works when named. The doctor
+  now says that the pack is missing.
 - *Fix: `rollback.sh` leaves cleanly.* It takes only the entries of Eidetic out of `settings.json` and keeps every other
   change, whether or not a copy from before the install exists. Until now it put the copy back, which after a second
   install held the hooks of Eidetic itself while their scripts were gone. A settings file it cannot read stops it
