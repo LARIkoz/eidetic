@@ -45,6 +45,11 @@ GitHub account and misattributes our commits to it). Do not add AI attribution t
 Claude Code; other agents must not add their own either. External contributors: ignore this
 section and commit with your own identity.
 
+## Website
+
+`site/` is published to GitHub Pages by `.github/workflows/pages.yml`. The `google-site-verification` tag in `site/index.html`
+and the key file `site/d0af06c5d1c895da7bad1608b474e1a0.txt` (IndexNow) must stay: search engines check them again.
+
 ## Architecture (for modifications)
 
 ```
