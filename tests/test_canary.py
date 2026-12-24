@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 sys.path.insert(0, BIN)
@@ -99,6 +100,26 @@ class EmbedCanaryTest(unittest.TestCase):
     def test_skip_when_no_vectors_db(self):
         r = canary.embed_canary("idx", "/nonexistent/vectors.db")
         self.assertEqual(r["status"], "skip")
+
+    def test_vectors_from_another_machine(self):
+        """No model here; a closed way is a skipped check, a wrong answer a failure."""
+        import embed
+        import vector_remote
+        seen = []
+
+        def ask(command, geometry, texts, seconds, kind):
+            seen.append((command, kind))
+            return self.answer
+        with mock.patch.dict(os.environ, {"EIDETIC_VECTOR_COMMAND": "other"}), \
+                mock.patch.object(vector_remote, "ask", ask), \
+                mock.patch.object(embed, "embed_query_texts", side_effect=AssertionError("no model here")), \
+                mock.patch.object(embed, "search", lambda v, q, k, blob: [(1.0, self.card, "", q)] if blob else []):
+            self.card = canary.pick_canary_card(self.vdb)[0]
+            for self.answer, status in (((0, "", [b"v"]), "ok"), ((75, "busy, load 9", []), "skip"),
+                                        ((1, "x", []), "fail")):
+                result = canary.embed_canary("idx", self.vdb)
+                self.assertEqual(result["status"], status, result)
+        self.assertEqual(set(seen), {("other", "query")})
 
     def test_real_meta_mismatch_fails_loud(self):
         """AC1 regression: a vectors.db built by a DIFFERENT model must fail the canary.

@@ -65,7 +65,8 @@ LABEL = "com.eidetic.maintenance"
 BACKOFF = (300, 900, 3600, 21600)
 LONGEST_STEP = 900
 REMOTE_SECONDS = 120         # the other machine starts no new batch after this
-REMOTE_WAIT = 3600           # longest wait after it was away or busy
+REMOTE_WAIT = 600            # after it was away or busy
+REMOTE_MOST = 400            # texts of one request (vector_remote.MOST)
 REMOTE_SILENT = 86400        # then the model here may take the waiting texts
 ACCESS_LIMIT = 5
 NOTE = "note: "              # a last line that status should show
@@ -391,12 +392,12 @@ def run_vault(target):
                         "--no-polish", "--no-synthesize"], LONGEST_STEP)
 
 
-def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE, most_wait=BACKOFF[-1]):
+def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE, refused_wait=0):
     """Book the try as failed first, so a killed run also waits before the next."""
     record = state.setdefault(name, {})
     started = time.time()
     failures = int(stored(record, "failures")) + 1
-    wait = min(most_wait, max(least_wait, BACKOFF[min(failures, len(BACKOFF)) - 1]))
+    wait = max(least_wait, BACKOFF[min(failures, len(BACKOFF)) - 1])
     if not stored(record, "failing_since"):
         record["failing_since"] = started
     record.update(failures=failures, last_try=started, error="interrupted",
@@ -414,6 +415,11 @@ def attempt(root, state, name, action, on_success=None, least_wait=0, file=STATE
     else:
         if code == NO_ACCESS:
             wait = BACKOFF[-1]
+        if code == 75 and refused_wait:
+            wait = refused_wait
+            record["refused"] = line
+        else:
+            record.pop("refused", None)
         record.update(error="exit {}: {}".format(code, line), next_try=time.time() + wait)
     save_state(root, state, file)
     return code == 0
@@ -466,12 +472,13 @@ def run_all(root):
         if changed and calm(root, state, "vault"):
             attempt(root, state, "vault", lambda: run_vault(target), {"signature": signature})
 
-    # Another machine does the work, so nothing here has to be calm.
-    if (remote_command() and ready("remote") and older_than(
-            state.get("remote", {}), "last_ok", number("EIDETIC_VECTOR_INTERVAL", 10800), time.time())):
-        gap = vector_gap(root)
-        if gap and gap[1]:
-            if attempt(root, state, "remote", lambda: run_remote(root), most_wait=REMOTE_WAIT):
+    # Another machine does the work, so nothing here has to be calm, and the quiet
+    # hours are not meant for it.
+    if remote_command() and ready("remote"):
+        waiting = texts_waiting(root)
+        rest = number("EIDETIC_VECTOR_INTERVAL", 10800) if waiting <= REMOTE_MOST else REMOTE_WAIT
+        if waiting and older_than(state.get("remote", {}), "last_ok", rest, time.time()):
+            if attempt(root, state, "remote", lambda: run_remote(root), refused_wait=REMOTE_WAIT):
                 forget_vector_error(root)
 
     # Counted from the last try, not the last success: a run that fails or is
@@ -748,6 +755,14 @@ def vector_gap(root):
     return len(ids[0]), len(ids[0] - ids[1])
 
 
+def texts_waiting(root):
+    """Like vector_gap(), but a store that is not there yet lacks every text."""
+    gap = vector_gap(root)
+    if gap is None and not (root / "db" / "vectors.db").exists() and (root / "db" / "index.db").exists():
+        return REMOTE_MOST + 1
+    return gap[1] if gap else 0
+
+
 def is_locked(path):
     try:
         with open(path) as lock:
@@ -802,13 +817,16 @@ def status(root, now=None):
         if record.get("error") == "interrupted" and (
                 is_locked(root / SIGNAL_LOCK) if name == "signals" else running):
             parts.append("{} is running".format(name))
+        elif failures and record.get("refused"):
+            parts.append("vectors: the other machine refuses since {} ({}), next try in {}".format(
+                age_text(now - stored(record, "failing_since")), record["refused"],
+                age_text(max(0, stored(record, "next_try") - now))))
+            warn = warn or now - stored(record, "failing_since") >= REMOTE_SILENT
         elif failures:
             parts.append("{} failed {}x ({}), next try in {}".format(
                 name, failures, record.get("error", ""),
                 age_text(max(0, stored(record, "next_try") - now))))
-            # The other machine may be away or busy for hours without harm.
-            warn = warn or (now - stored(record, "failing_since") >= REMOTE_SILENT if name == "remote"
-                            else failures >= 3)
+            warn = warn or failures >= 3
         elif record.get("waiting"):
             parts.append("{} waits: {}".format(name, record["waiting"]))
         elif record.get("note"):

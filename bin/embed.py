@@ -620,14 +620,15 @@ def run_incremental(index_db_path, vector_db_path, keep_going=None):
         cpu_checkpoint(force=True, wait=os.environ.get("EIDETIC_RETURN_COMPLETED_COMPUTE") != "1")
 
 
-def search(vector_db_path, query, limit=5):
+def search(vector_db_path, query, limit=5, blob=None):
+    """`blob`: the query's vector when somebody else has computed it."""
     import numpy as np
 
     vec_conn = init_vector_db(vector_db_path)
     try:
         if not _vector_meta_ok(vec_conn):
             return []  # drift detected + warned; fail safe to FTS-only
-        blobs = embed_query_texts([query])
+        blobs = [blob] if blob else embed_query_texts([query])
         if not blobs:
             return []
         q_vec = np.frombuffer(blobs[0], dtype=np.float32)

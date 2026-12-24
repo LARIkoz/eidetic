@@ -59,6 +59,28 @@ def _default_search(vectors_db, query, limit):
     ]
 
 
+class OtherMachineClosed(Exception):
+    pass
+
+
+def _remote_search(vectors_db, query, limit):
+    """Where another machine computes the vectors, it embeds this query too: a health
+    check must not load the model here."""
+    import embed
+    import vector_remote
+    code, reason, vectors = vector_remote.ask(
+        os.environ["EIDETIC_VECTOR_COMMAND"], embed.geometry(), [query], 20, kind="query")
+    if code == vector_remote.UNAVAILABLE:
+        raise OtherMachineClosed(reason)
+    if code:
+        raise RuntimeError(reason)
+    return embed.search(vectors_db, query, limit, blob=vectors[0])
+
+
+def _elsewhere():
+    return bool(os.environ.get("EIDETIC_VECTOR_COMMAND", "").strip())
+
+
 def pick_canary_card(vectors_db, conn=None):
     """Deterministic, distinctive card that HAS a vector: smallest chunk_id whose
     name is long enough to self-retrieve; fall back to the longest available name,
@@ -99,9 +121,12 @@ def embed_canary(index_db, vectors_db, search_fn=None, require_fastembed=True):
     if search_fn is None:
         if not os.path.exists(vectors_db):
             return {"status": "skip", "detail": "no vectors.db yet — vector canary skipped (FTS still works)"}
-        if require_fastembed and not _fastembed_available():
+        if _elsewhere():
+            search_fn = _remote_search
+        elif require_fastembed and not _fastembed_available():
             return {"status": "skip", "detail": "fastembed not importable — FTS-only mode (vector canary skipped)"}
-        search_fn = _default_search
+        else:
+            search_fn = _default_search
     card = pick_canary_card(vectors_db)
     if card is None:
         return {"status": "skip", "detail": "no vectors built yet — nothing to canary"}
@@ -114,6 +139,9 @@ def embed_canary(index_db, vectors_db, search_fn=None, require_fastembed=True):
         results = search_fn(vectors_db, name, FETCH_K)
     except ResourceBudgetBusy:
         return deferred
+    except OtherMachineClosed as e:
+        return {"status": "skip", "card": name,
+                "detail": f"vectors come from another machine and it gives none now ({e}); model not checked"}
     except Exception as e:  # model load / numpy / db error
         return {"status": "fail", "card": name,
                 "detail": f"embed+vector search raised: {type(e).__name__}: {e}"}
@@ -153,7 +181,7 @@ def _default_run_search(db_path, query):
     """The REAL deployed read path: _run_query -> _log_usage (exactly what a user
     search triggers), so a broken wiring between search and the logger is caught."""
     import search_impl
-    results = search_impl._run_query(db_path, query, 5, None, warn=False)
+    results = search_impl._run_query(db_path, query, 5, None, warn=False, lexical_only=_elsewhere())
     search_impl._log_usage(results, query, db_path)
 
 
@@ -361,6 +389,8 @@ def main(argv=None):
     ap.add_argument("--db", default=None, help="index.db used for usage logging (defaults to --index)")
     args = ap.parse_args(argv)
     db = args.db or args.index
+    from assemble_context import load_local_env   # a shell does not have these settings
+    load_local_env(os.path.dirname(os.path.dirname(os.path.abspath(args.index))))
 
     emb = embed_canary(args.index, args.vectors)
     _emit("CANARY_EMBED", emb)

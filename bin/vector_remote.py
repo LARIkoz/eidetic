@@ -2,12 +2,13 @@
 """Vectors for new texts from another machine; no model is loaded here.
 
 EIDETIC_VECTOR_COMMAND is a command that runs embed_worker.py there, for example
-  ssh -o BatchMode=yes -o ConnectTimeout=10 HOST nice python3 eidetic/bin/embed_worker.py
+  ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 HOST nice python3 eidetic/bin/embed_worker.py
 It gets the texts on stdin and answers with the vectors. The texts of your notes
 leave this machine that way: name only a machine of your own. Off unless set.
 
-Every request carries a few texts whose vector is known. Unless the other machine
-gives the same vector for them, nothing is written.
+Every request carries three texts whose vector is known (all there are in a smaller
+store). Unless the other machine gives the same vector for them, nothing is written.
+Only an empty store starts without this proof.
 
 Usage: vector_remote.py <index.db> <vectors.db> [seconds]
 """
@@ -17,6 +18,7 @@ import contextlib
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 
@@ -27,6 +29,8 @@ MOST = 400            # texts of one request; the rest goes with the next one
 KNOWN = 3
 SAME = 0.9999         # cosine; two machines differ in the last digits only
 UNAVAILABLE = 75
+
+from embed_worker import REFUSAL, text_key
 
 
 def known_texts(index_conn, vec_conn, embed):
@@ -43,26 +47,38 @@ def known_texts(index_conn, vec_conn, embed):
     return known
 
 
-def ask(command, geometry, texts, seconds):
-    """(exit code, reason, vectors)"""
-    request = json.dumps({"geometry": geometry, "seconds": seconds, "texts": texts})
+def refusal(done):
+    """What went wrong, never in the words of a program there: they may quote a text."""
+    if done.returncode == 255:   # ssh itself
+        return "the other machine is not reachable"
+    for line in reversed(done.stderr.splitlines()):
+        if line.startswith(REFUSAL):
+            return line[len(REFUSAL):][:80]
+    return "exit {} on the other machine".format(done.returncode)
+
+
+def ask(command, geometry, texts, seconds, kind="passage"):
+    """(exit code, reason, vectors of the first texts in their order)"""
+    request = json.dumps({"geometry": geometry, "seconds": seconds, "kind": kind, "texts": texts})
     try:
         done = subprocess.run(shlex.split(command), input=request, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=seconds + 60)
+                              encoding="utf-8", errors="replace", timeout=seconds + 60,
+                              # survives exec: ends the command also when this process is killed
+                              preexec_fn=lambda: signal.alarm(int(seconds) + 90))
     except subprocess.TimeoutExpired:
         return UNAVAILABLE, "no answer in time", []
     except (OSError, ValueError) as exc:
-        return 1, "command cannot start: {}".format(exc), []
+        return 1, "the command cannot start ({})".format(type(exc).__name__), []
     if done.returncode:
-        # 255 is ssh itself: the machine is away. Never repeat its whole output,
-        # a traceback may quote a text.
-        last = (done.stderr.strip().splitlines() or ["no message"])[-1][:120]
-        return (UNAVAILABLE if done.returncode in (75, 255) else 1), last, []
+        return (UNAVAILABLE if done.returncode in (75, 255) else 1), refusal(done), []
     try:
         answer = json.loads(done.stdout)
         if answer["geometry"] != geometry:
             return 1, "answer from another embedder", []
-        return 0, "", [base64.b64decode(v, validate=True) for v in answer["vectors"]]
+        keys = [key for key, _ in answer["vectors"]]
+        if not keys or keys != [text_key(text) for text in texts[:len(keys)]]:
+            return 1, "the vectors do not belong to the texts", []
+        return 0, "", [base64.b64decode(blob, validate=True) for _, blob in answer["vectors"]]
     except (ValueError, KeyError, TypeError):
         return 1, "the answer is not readable", []
 
@@ -78,7 +94,7 @@ def wrong(vectors, known, dim):
             return "a vector is not normalized"
     for (_, mine), blob in zip(known, vectors):
         a, b = np.frombuffer(mine, dtype=np.float32), np.frombuffer(blob, dtype=np.float32)
-        if a.shape != b.shape or not float(np.dot(a, b) / np.linalg.norm(a)) >= SAME:
+        if a.shape != b.shape or not float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))) >= SAME:
             return "the other machine gives different vectors for known texts"
     return ""
 
@@ -104,15 +120,14 @@ def main(argv):
             print("Vectors up to date ({} chunks)".format(counts["kept"] + counts["moved"]))
             return 0
         known = known_texts(index_conn, vec_conn, embed)
-        # Without a vector to compare with only an empty store may be filled.
-        if not known and counts["kept"] + counts["moved"]:
-            print("no known text to compare with; run index first", file=sys.stderr)
+        if len(known) < min(KNOWN, counts["kept"] + counts["moved"]):
+            print("too few known texts to compare with")
             return 1
         order = sorted(missing, key=lambda digest: len(missing[digest][0][5]))[:MOST]
         code, reason, vectors = ask(command, embed.geometry(), [text for text, _ in known]
                                     + [missing[digest][0][5] for digest in order], seconds)
-        if not code and (len(vectors) <= len(known) or len(vectors) > len(known) + len(order)):
-            code, reason = 1, "{} vectors for {} texts".format(len(vectors), len(known) + len(order))
+        if not code and len(vectors) <= len(known):
+            code, reason = UNAVAILABLE, "no time for a new text"
         reason = reason or wrong(vectors, known, embed.VECTOR_DIM)
         if reason:
             print(reason)

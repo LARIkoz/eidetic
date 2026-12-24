@@ -15,6 +15,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "bin"))
 import embed
+import embed_worker
 import maintenance_runner as runner
 import vector_remote
 
@@ -47,7 +48,7 @@ class RemoteTest(unittest.TestCase):
         self.write_index(["one", "two", "three", "FOUR", "FIVE"])
         self.asked = []
         self.change = lambda answer: answer
-        self.code = 0
+        self.code, self.stderr = 0, ""
 
     def write_index(self, texts):
         with sqlite3.connect(self.index) as conn:
@@ -69,9 +70,9 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(command, ["other"])
             request = json.loads(input)
             self.asked = request["texts"]
-            answer = self.change({"geometry": request["geometry"],
-                                  "vectors": [base64.b64encode(vector(t)).decode() for t in self.asked]})
-            return subprocess.CompletedProcess(command, self.code, json.dumps(answer), "first\nlast words")
+            answer = self.change({"geometry": request["geometry"], "vectors": [
+                [embed_worker.text_key(t), base64.b64encode(vector(t)).decode()] for t in self.asked]})
+            return subprocess.CompletedProcess(command, self.code, json.dumps(answer), self.stderr)
         with mock.patch.object(vector_remote.subprocess, "run", run), \
                 mock.patch.object(embed, "embed_texts", side_effect=AssertionError("no model here")), \
                 mock.patch("builtins.print") as said:
@@ -95,15 +96,20 @@ class RemoteTest(unittest.TestCase):
 
     def test_wrong_answers_store_nothing(self):
         def other(blobs, i, blob):
-            return blobs[:i] + [base64.b64encode(blob).decode()] + blobs[i + 1:]
+            return blobs[:i] + [[blobs[i][0], base64.b64encode(blob).decode()]] + blobs[i + 1:]
+        near = {t: (np.frombuffer(vector(t), dtype=np.float32) + np.float32(0.004)).tobytes()
+                for t in ("n d h one", "n d h two", "n d h three")}
         nan = np.full(embed.VECTOR_DIM, np.nan, dtype=np.float32).tobytes()
         for name, change in {
                 "known text differs": lambda a: dict(a, vectors=other(a["vectors"], 1, vector("x"))),
                 "size": lambda a: dict(a, vectors=other(a["vectors"], 4, b"1234")),
                 "zero": lambda a: dict(a, vectors=other(a["vectors"], 4, bytes(embed.VECTOR_DIM * 4))),
                 "nan": lambda a: dict(a, vectors=other(a["vectors"], 4, nan)),
+                "known text differs a little": lambda a: dict(a, vectors=other(a["vectors"], 1, near[self.asked[1]])),
                 "too many": lambda a: dict(a, vectors=a["vectors"] * 2),
-                "only known ones": lambda a: dict(a, vectors=a["vectors"][:3]),
+                "one left out": lambda a: dict(a, vectors=a["vectors"][:3] + a["vectors"][4:]),
+                "changed places": lambda a: dict(a, vectors=a["vectors"][:3] + a["vectors"][:2:-1]),
+                "none": lambda a: dict(a, vectors=[]),
                 "other embedder": lambda a: dict(a, geometry={"model": "x"}),
                 "no answer": lambda a: ["?"]}.items():
             before = self.rows()
@@ -112,11 +118,29 @@ class RemoteTest(unittest.TestCase):
             after = self.rows()
             self.assertEqual({k: v for k, v in before.items() if k < 3}, after, name)
 
+    def test_only_known_texts_answered_is_a_later_try(self):
+        self.change = lambda a: dict(a, vectors=a["vectors"][:3])
+        self.assertEqual(self.run_remote(), 75)
+
+    def test_small_and_empty_stores(self):
+        for kept in (1, 0):
+            conn = sqlite3.connect(self.vectors)
+            conn.execute("DELETE FROM vectors WHERE chunk_id >= ?", (kept,))
+            conn.commit()
+            conn.close()
+            self.assertEqual(self.run_remote(), 0)
+            self.assertEqual((len(self.asked), len(self.rows())), (5, 5))
+
     def test_machine_away_or_busy_is_told_apart_from_a_defect(self):
-        for given, code in ((255, 75), (75, 75), (78, 1), (1, 1)):
+        self.stderr = "eidetic: busy, load 9\nTraceback: secret words of a note"
+        for given, code, said in ((255, 75, "the other machine is not reachable"), (75, 75, "busy, load 9"),
+                                  (78, 1, "busy, load 9")):
             self.code = given
             self.assertEqual(self.run_remote(), code)
-            self.assertEqual(self.said, "last words")
+            self.assertEqual(self.said, said)
+        self.stderr = "secret words of a note"
+        self.code = 1
+        self.assertEqual((self.run_remote(), self.said), (1, "exit 1 on the other machine"))
         with mock.patch.object(vector_remote.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired("other", 1)):
             self.assertEqual(vector_remote.ask("other", {}, [], 1)[0], 75)
@@ -124,21 +148,30 @@ class RemoteTest(unittest.TestCase):
 
 
 class WorkerTest(unittest.TestCase):
-    def ask(self, busy="", geometry=None, seconds=60):
+    def ask(self, busy="", geometry=None, seconds=60, kind="passage", loses=0):
         program = ("import sys; sys.path.insert(0, {bin!r})\n"
                    "import embed, maintenance_runner, model_run, embed_worker\n"
                    "maintenance_runner.busy_reason = lambda model=False: {busy!r}\n"
                    "model_run.memory_critical = lambda: False\n"
-                   "def fake(texts):\n    print('noise'); return [t.encode() for t in texts]\n"
-                   "embed.embed_texts = fake\nsys.exit(embed_worker.main())\n").format(bin=str(REPO / "bin"), busy=busy)
-        request = {"geometry": geometry or embed.geometry(), "seconds": seconds, "texts": list("abcdefghij")}
+                   "def fake(texts):\n    print('noise'); return [t.encode() for t in texts][{loses}:]\n"
+                   "embed.embed_texts = fake\nembed.embed_query_texts = lambda t: [b'q' for _ in t]\n"
+                   "sys.exit(embed_worker.main())\n").format(bin=str(REPO / "bin"), busy=busy, loses=loses)
+        request = {"geometry": geometry or embed.geometry(), "seconds": seconds, "kind": kind,
+                   "texts": list("abcdefghij")}
         return subprocess.run([sys.executable, "-c", program], input=json.dumps(request), text=True,
                               capture_output=True, timeout=60)
 
     def test_answers_with_clean_output(self):
         answer = json.loads(self.ask().stdout)
-        self.assertEqual([base64.b64decode(v).decode() for v in answer["vectors"]], list("abcdefghij"))
+        self.assertEqual([(k, base64.b64decode(v).decode()) for k, v in answer["vectors"]],
+                         [(embed_worker.text_key(t), t) for t in "abcdefghij"])
         self.assertEqual(answer["geometry"], embed.geometry())
+        query = json.loads(self.ask(kind="query").stdout)
+        self.assertEqual({base64.b64decode(v) for _, v in query["vectors"]}, {b"q"})
+
+    def test_a_lost_text_is_no_answer(self):
+        lost = self.ask(loses=1)
+        self.assertEqual((lost.returncode, lost.stdout), (1, ""))
 
     def test_time_is_up_after_the_first_batch(self):
         self.assertEqual(len(json.loads(self.ask(seconds=0).stdout)["vectors"]), 8)
@@ -146,6 +179,7 @@ class WorkerTest(unittest.TestCase):
     def test_busy_or_another_embedder(self):
         busy = self.ask(busy="load 9 per core")
         self.assertEqual((busy.returncode, busy.stdout), (75, ""))
+        self.assertIn("eidetic: busy, load 9 per core", busy.stderr)
         self.assertEqual(self.ask(geometry={"model": "x"}).returncode, 78)
 
 
@@ -184,12 +218,14 @@ class ScheduleTest(unittest.TestCase):
         self.assertIn("on the other machine", runner.status(self.root, self.now + 9 * 3600)[0])
 
     def test_model_here_only_after_a_day_of_silence(self):
-        self.result = (75, "no route")
+        self.result = (75, "busy, load 9 per core")
         self.assertEqual(self.at(0), ["remote"])
-        self.assertEqual(self.at(0.5), ["remote"])             # away: soon again
-        for hour in range(2, 24):
-            self.assertEqual(self.at(hour), ["remote"], hour)   # never waits longer than an hour
-        self.assertFalse(runner.status(self.root, self.now + 23 * 3600)[1])
+        self.assertEqual(self.at(0.1), [])
+        for tenth in range(2, 240, 2):
+            self.assertEqual(self.at(tenth / 10), ["remote"], tenth)   # every 10 minutes or so
+        text, warn = runner.status(self.root, self.now + 23.9 * 3600)
+        self.assertFalse(warn)
+        self.assertIn("refuses since 23.9 h (busy, load 9 per core)", text)
         self.assertEqual(self.at(25), ["remote", "model"])
         text, warn = runner.status(self.root, self.now + 25 * 3600)
         self.assertTrue(warn)
@@ -197,6 +233,20 @@ class ScheduleTest(unittest.TestCase):
         self.result = (0, "")
         self.assertEqual(self.at(29), ["remote"])
         self.assertFalse(runner.status(self.root, self.now + 29 * 3600)[1])
+
+    def test_a_defect_waits_longer_and_longer(self):
+        self.result = (1, "the other machine gives different vectors for known texts")
+        self.assertEqual([self.at(h) for h in (0, 0.2, 0.3, 0.5)], [["remote"], ["remote"], [], ["remote"]])
+        self.assertTrue(runner.status(self.root, self.now + 1800)[1])
+
+    def test_a_store_that_is_missing_or_far_behind_goes_on_soon(self):
+        self.gap = (9000, 8000)
+        self.assertEqual([self.at(h) for h in (0, 0.1, 0.2)], [["remote"], [], ["remote"]])
+        self.gap = None
+        self.assertEqual(self.at(9), [])                       # nothing to index yet
+        (self.root / "db").mkdir()
+        (self.root / "db/index.db").touch()
+        self.assertEqual(self.at(9), ["remote"])
 
     def test_quiet_ranges_hold_for_the_model_here(self):
         self.queue = 1   # semantic checks need it
