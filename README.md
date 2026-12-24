@@ -1,6 +1,6 @@
 🇬🇧 **English** · [🇷🇺 Русский](README.ru.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-5.13.1-blue.svg)](CHANGELOG.md) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![Agents: Claude · Codex · Gemini](https://img.shields.io/badge/agents-Claude%20%C2%B7%20Codex%20%C2%B7%20Gemini-8A63D2.svg)](#works-with-any-agent)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-5.14.0-blue.svg)](CHANGELOG.md) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![Agents: Claude · Codex · Gemini](https://img.shields.io/badge/agents-Claude%20%C2%B7%20Codex%20%C2%B7%20Gemini-8A63D2.svg)](#works-with-any-agent)
 
 # Eidetic
 
@@ -14,7 +14,7 @@
 
 Eidetic gives an AI coding agent **long-term memory** that lives in plain Markdown files and is searched with hybrid FTS5 + vector search. One engine, **two kinds of memory**:
 
-- **Personal memory (PUSH)** — your own decisions, rules, and project context. **The agent writes its own memory:** at every session end a small LLM pulls the decisions, rules, and lessons out of the transcript and files them as cards (`agent-extracted`, 0.5× weight) — your memory grows from just working. It **auto-injects** into every Claude Code session (recallable on demand from any MCP agent too) and **compounds** — updating existing notes instead of piling up duplicates.
+- **Personal memory (PUSH)** — your own decisions, rules, and project context. **The agent can write its own memory:** with automatic capture switched on, a small LLM pulls the decisions, rules, and lessons out of your conversations and files them as cards (`agent-extracted`, 0.5× weight). **Capture is off by default since v5.14.0** ([why, and the one line that switches it on](#automatic-capture-off-by-default)). Memory **auto-injects** into every Claude Code session (recallable on demand from any MCP agent too) and **compounds** — updating existing notes instead of piling up duplicates.
 - **Topic bases (PULL)** — an external corpus (API docs, a methodology, a book) you turn into an isolated base and **attach only to the projects that need it**.
 
 What makes it different from every other memory tool: it **detects when memories go stale** and down-ranks them — so more memory doesn't quietly make the agent _worse_ (that's [why](#why-eidetic) it exists). Claude Code-native via zero-config hooks; works with Codex, Gemini, Cursor, Cline, and any MCP agent.
@@ -68,7 +68,7 @@ Eidetic has **two kinds of memory**, used differently.
 
 ### Personal memory (PUSH) — your own knowledge
 
-On Claude Code it's **automatic**: the installer wires hooks, so your accumulated rules / decisions / context **auto-inject** at the start of every session and new signals are **captured** at the end. You mostly just work. To act on it explicitly:
+On Claude Code it's **automatic**: the installer wires hooks, so your accumulated rules / decisions / context **auto-inject** at the start of every session. New signals are **captured** from your conversations once you [switch that on](#automatic-capture-off-by-default). To act on it explicitly:
 
 - **Recall** — `/memory-recall "<query>"` (or the MCP `memory_search` tool from any agent).
 - **File an answer back** — `echo "<answer>" | python3 ~/.claude/memory-system/bin/remember.py "<title>"` promotes a good synthesized answer into a typed page (re-promoting the same topic appends an `## Update`, never duplicates).
@@ -100,7 +100,7 @@ Don't memorize commands — hand your agent a ready prompt from **[docs/prompts.
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | MEMORY.md caps at 200 lines (only a fraction visible) | Smart compression: **all 160 rules** in same token budget                                                            |
 | Keyword search only                                   | **Hybrid FTS5 + vector** search (e5-large, ~100 languages)                                                           |
-| Forgets between sessions                              | **Auto-extracts** decisions, failures, patterns at session end                                                       |
+| Forgets between sessions                              | **Injects** your notes at session start; **auto-extracts** decisions, failures, patterns (opt-in)                     |
 | Knowledge piles up as duplicate files                 | **Compounds** — updates existing memories instead of creating new ones                                               |
 | Stale memories poison the agent                       | **Drift detection** — flags broken wikilinks, age staleness, confidence escalation                                   |
 | Agent-created memories reinforce hallucinations       | **Self-referential discount** — agent-extracted = 0.5x weight                                                        |
@@ -144,9 +144,8 @@ Core and legacy compatibility surface.
 ```
                 SESSION START (~350ms warm)
                         |
-                Reindex (FTS5) + Code Index (tree-sitter) + Vector Embed
-                        |   └─ W5 loud self-heal: a failed embed warns + logs (embed-last.log),
-                        |      never silently goes dark; high vector lag is flagged
+                Ask for a maintenance run (background, once per machine — never waits for it)
+                        |   └─ an old index, vector lag or a failing step is reported in one line
                 Assemble Context (~200 rules + project + recent + drift diagnostics)
                         |
                 Write to ~/.claude/rules/ (auto-loaded, no size cap)
@@ -166,7 +165,12 @@ Core and legacy compatibility surface.
                              └─ search-before-write: a re-promote appends ## Update, never duplicates
 
 
-                     SESSION END (~5s, async)
+                     AFTER AN ANSWER (hooks only leave a mark)
+                        |
+                Maintenance runner, one for the whole machine: FTS5 reindex, vectors for new
+                text (one model load for all of it, only while the machine is calm), vault export
+                        |
+                     CAPTURE (off by default; once an hour, one conversation at a time)
                         |
                 Extract signals (Sonnet via claude-batch or `claude --print`; Codex fallback)
                         |
@@ -233,13 +237,21 @@ Before creating a new memory, searches for existing ones on the same topic. Foun
 
 ### File Answers Back — Promote (v5.3)
 
-A good synthesized answer shouldn't die in the chat log. **Promote** files it back as one **typed page** — `echo "<answer>" | python3 ~/.claude/memory-system/bin/remember.py "<title>"`. Search-before-write means a re-promote on the same topic appends a dated `## Update` section instead of duplicating, and a new page gets `## Related` wikilinks to its neighbours. It's the deliberate, mid-session companion to the end-of-session signal capture, and it's the same write-path a future importer reuses. Every write also lands on a greppable **op-log** — `grep '^## \[' log.md` is the whole timeline.
+A good synthesized answer shouldn't die in the chat log. **Promote** files it back as one **typed page** — `echo "<answer>" | python3 ~/.claude/memory-system/bin/remember.py "<title>"`. Search-before-write means a re-promote on the same topic appends a dated `## Update` section instead of duplicating, and a new page gets `## Related` wikilinks to its neighbours. It's the deliberate, mid-session companion to automatic capture, and it's the same write-path a future importer reuses. Every write also lands on a greppable **op-log** — `grep '^## \[' log.md` is the whole timeline.
 
 This is Eidetic implementing the **structure** of [Karpathy's **LLM Wiki**](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) end-to-end: compounding pages, an explicit **maintenance contract** ([docs/MEMORY-SCHEMA.md](docs/MEMORY-SCHEMA.md)), typed pages (`synthesis` / `concept` / `entity`), and an op-log — with auto-extraction, drift detection, and declared-contradiction / supersession handling layered on top. The wiki's **metabolism** — noticing contradictions *nobody declared* and synthesizing across many pages per ingest — is the [v6 roadmap](#roadmap); that's the part of "maintains itself instead of rotting" still to be earned.
 
-### Session-End Auto-Capture (configurable)
+### Automatic Capture (off by default)
 
-At session end a small LLM pulls `Decision:/Rule:/Worked:/Failed:/Knowledge:` signals from the transcript and compounds them (`source: agent-extracted`, 0.5× weight). It runs on **whichever CLI you have** — Claude or Codex — degrading `claude-batch → claude --print → codex-batch → codex exec`, so any install with the `claude` _or_ `codex` CLI captures signals. Pick the capture model to match your CLI:
+**Since v5.14.0 Eidetic does not read your conversations unless you ask it to.** Earlier versions did so after every answer of every session, which overloaded machines with many sessions. The new way — a marked conversation is read once an hour, one at a time for the whole machine — is tested but not yet proven in daily use, so it is opt-in. Search, session context and your own notes work as before. Switch capture on with one line:
+
+```bash
+echo 'EIDETIC_SIGNALS=on' >> ~/.claude/memory-system/local.env
+```
+
+To switch it off again, change that line to `EIDETIC_SIGNALS=off` (the first such line counts); `touch ~/.claude/memory-system/.signals-off` stops it whatever is set.
+
+When it is on, a small LLM pulls `Decision:/Rule:/Worked:/Failed:/Knowledge:` signals from the transcript and compounds them (`source: agent-extracted`, 0.5× weight). It runs on **whichever CLI you have** — Claude or Codex — degrading `claude-batch → claude --print → codex-batch → codex exec`, so any install with the `claude` _or_ `codex` CLI captures signals. Pick the capture model to match your CLI:
 
 | Your CLI   | Capture model (default → cheaper/safer)               | Override env                                      |
 | ---------- | ----------------------------------------------------- | ------------------------------------------------- |
@@ -254,7 +266,7 @@ Eidetic turns your memory into a browsable **Obsidian wiki** — a `HOME.md` hub
 
 > **The vault is a read-only window, not the engine.** Search, injection, compounding, and drift detection run on your `.md` files + the FTS5 / vector indexes — _nothing ever reads the vault back_. Delete it and Eidetic works identically; it regenerates on the next export. The vault is for **you** to browse what the agent knows; the agent never runs on it.
 
-**Where it lives:** `~/Documents/eidetic-vault/` by default (pass a path to override). The installer wires a Stop hook + nightly refresh, so the vault stays current automatically — or rebuild it any time:
+**Where it lives:** `~/Documents/eidetic-vault/` by default (pass a path to override). To keep it current automatically, add `EIDETIC_VAULT_DIR=<folder>` to `~/.claude/memory-system/local.env`: the maintenance runner then exports at most hourly and only after a change. (On macOS prefer a folder outside Documents and Desktop: a background program that opens those makes macOS ask for permission.) Or rebuild it any time:
 
 ```bash
 eidetic export-vault                 # → ~/Documents/eidetic-vault/  (default)
@@ -271,8 +283,8 @@ A quality gate filters your memory files down to a validated subset; optional `-
 
 Eidetic is **agent-agnostic at the memory layer** — one `.md` store + FTS5 + e5 vector index; only the _integration surface_ changes per agent:
 
-- **Claude Code** — zero-config. `install.sh` wires SessionStart/Stop hooks, so memory **auto-injects** at the start of every session and signals **auto-capture** at the end. The deepest, hands-off experience.
-- **Codex · Gemini · Cursor · Cline — any MCP agent** — point the agent at the bundled **MCP server** for on-demand recall + write-back (session-end signal capture also runs on the `codex` CLI, not just `claude`). Add it to your agent's MCP config:
+- **Claude Code** — zero-config. `install.sh` wires SessionStart/Stop hooks, so memory **auto-injects** at the start of every session; signals are captured from conversations once you [switch that on](#automatic-capture-off-by-default). The deepest, hands-off experience.
+- **Codex · Gemini · Cursor · Cline — any MCP agent** — point the agent at the bundled **MCP server** for on-demand recall + write-back (opt-in signal capture also runs on the `codex` CLI, not just `claude`). Add it to your agent's MCP config:
 
 ```json
 {
@@ -334,12 +346,12 @@ Updates preserve databases, rules, and hooks — only code files are replaced.
 
 | Metric               | Value                                                   |
 | -------------------- | ------------------------------------------------------- |
-| Background / idle    | **0 CPU** — event-driven, no daemon                     |
+| Background / idle    | **~0 CPU** — a short check every 5 minutes on macOS      |
 | Session start (warm) | **~350ms**                                              |
 | FTS5 search          | **~50ms**                                               |
 | Core dependencies    | **zero** — no Docker, npm, or pip (e5 vectors optional) |
 
-<sub>Cold start ~15s (one-time e5 load) · vector query ~32ms · FTS reindex ~0.3s · full embed ~1h one-time, incremental in seconds · index ~66MB · signal extraction = 1 LLM call/session.</sub>
+<sub>Cold start ~15s (one-time e5 load) · vector query ~32ms · FTS reindex ~0.3s · full embed ~1h one-time, incremental in seconds · index ~66MB · signal extraction (opt-in) = 1 LLM call per 20 turns, once an hour.</sub>
 
 ---
 
@@ -382,7 +394,7 @@ Core principles:
 - **Lock serialization** — `fcntl` lock file via `bin/lock_runner.py`
 - **Anti-injection** — prefix-validated signal extraction blocks transcript noise from becoming memory
 - **Protected-type guard** — a promotion never appends agent-authored content into a user-validated feedback/profile card, and never clobbers it
-- **Loud self-heal (W5)** — a failed session-start embed lands in `embed-last.log` + surfaces a one-line warning (no more silent vector outages); high vector lag is flagged too
+- **Loud self-heal (W5)** — a failed embed is retried later and surfaces a one-line warning (no more silent vector outages); high vector lag is flagged too
 - **Graceful degradation** — missing index falls back to `head -200 MEMORY.md`
 - **Rollback** — one command, <5 seconds
 
@@ -404,7 +416,14 @@ Full version history: [CHANGELOG.md](CHANGELOG.md)
 
 MIT
 
-### Maintenance reliability
+### Maintenance
+
+Hooks only leave a mark; `bin/maintenance_runner.py` does the indexing, vectors and vault export once for the whole
+machine, whatever the number of open sessions. On macOS the installer adds a LaunchAgent that starts it every
+5 minutes (`EIDETIC_SCHEDULER=hooks` in `local.env` before installing keeps it away; then, as on Linux, a hook starts
+the runner when none has run for 15 minutes). `bash ~/.claude/memory-system/bin/maintenance.sh status` tells the age of the
+index and what is waiting, `off` and `on` switch all of it. Settings and limits are listed at the top of
+`bin/maintenance_runner.py`.
 
 Recall and incremental semantic/vector maintenance have bounded worker deadlines,
 retain completed progress, and expose degraded results explicitly. Install/update

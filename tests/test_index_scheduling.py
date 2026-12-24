@@ -250,6 +250,17 @@ class IndexSchedulingTest(unittest.TestCase):
             idx.run_incremental(conn, paths + [new_path])
             producer.assert_called_once_with(self.db, session_id="session-b")
 
+    def test_producer_mints_nothing_without_a_session(self):
+        conn = self.connection()
+        producer = mock.Mock()
+        module = types.SimpleNamespace(produce_test_affirmations=producer,
+                                       newest_test_signal_session=lambda *_: "another-session")
+        with mock.patch.dict(sys.modules, {"m3_autofile": module}), mock.patch.dict(
+                os.environ, {"EIDETIC_PRODUCER": "1"}):
+            os.environ.pop("EIDETIC_SESSION_ID", None)
+            idx.run_incremental(conn, [self.card()])
+        producer.assert_not_called()
+
     def test_producer_failure_does_not_retain_completed_semantic_batch(self):
         path = self.card()
         conn = self.connection()

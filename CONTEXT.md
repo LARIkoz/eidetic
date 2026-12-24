@@ -33,7 +33,7 @@ A memory card auto-filed from new session knowledge under self-attestation: orig
 starts below consolidation trust, never displaces an existing card on its own.
 
 **Miner**:
-The session-end extractor (`m3_recall_miner`) that proposes candidates from a transcript.
+The extractor (`m3_recall_miner`, run by the maintenance runner, opt-in) that proposes candidates from a transcript.
 Its proposed spans are never trusted unverified: consolidation spans are retrieved from the
 store by the producer; acquisition quotes are mechanically checked against the transcript.
 

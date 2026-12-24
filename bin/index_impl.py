@@ -1557,8 +1557,9 @@ def run_incremental(conn, files, *, defer_semantics=False):
     # call entirely when the env is off to avoid overhead. The session_id is the
     # ambient EIDETIC_SESSION_ID the SessionStart/Stop hook exports before
     # index.sh --incremental (the SAME key lifecycle_signals stamps on
-    # test_signals); when it is absent the producer falls back to the newest
-    # session_id in the day's test_signals as the correlation key. Never raises
+    # test_signals). Without it nothing is minted: the newest test pass may come
+    # from an unrelated session, and a wrong affirmation cannot be told from a
+    # right one afterwards. Never raises
     # into the indexer. Unlike M1/M2, this uses ALL current changed cards and
     # the current caller's session only. Never replay it from a semantic queue:
     # a later request may carry a different session and test provenance.
@@ -1569,10 +1570,12 @@ def run_incremental(conn, files, *, defer_semantics=False):
             row = conn.execute("PRAGMA database_list").fetchone()
             db_file = row[2] if row else ""
             if db_file:
-                sid = os.environ.get("EIDETIC_SESSION_ID") or \
-                    m3_autofile.newest_test_signal_session(db_file)
+                sid = os.environ.get("EIDETIC_SESSION_ID")
                 if sid:
                     m3_autofile.produce_test_affirmations(db_file, session_id=sid)
+                else:
+                    print("WARN: EIDETIC_SESSION_ID is not set; no verified_by_test "
+                          "event for these cards", file=sys.stderr)
         except Exception as e:
             print(f"WARN: producer hook skipped: {e}", file=sys.stderr)
 

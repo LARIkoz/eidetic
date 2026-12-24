@@ -29,7 +29,8 @@ Install Eidetic — long-term memory for an AI coding agent — if it isn't alre
    first index). Without it you get keyword search only.
 5. Finish by running  bash ~/.claude/memory-system/bin/doctor.sh  — show what is green and
    which tiers are active. On Claude Code, memory then auto-injects every session
-   (install.sh wires the SessionStart/Stop hooks).
+   (install.sh wires the SessionStart/Stop hooks). Tell me that automatic capture from
+   conversations is off by default, and the one line that switches it on.
 ```
 
 → Full install reference: **[AGENTS.md](../AGENTS.md)**.

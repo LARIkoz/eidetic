@@ -125,6 +125,27 @@ class MaintenanceRuntimeTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 0.5)
         self.assertGreater(budget._load_state(root)["cpu_deadline"], budget.monotonic())
 
+    def test_updated_install_is_told_that_capture_is_off(self):
+        from maintenance_hooks import ensure_maintenance_hook
+
+        def said(settings=None, **environment):
+            clean = {k: v for k, v in os.environ.items() if k != "EIDETIC_SIGNALS"}
+            with mock.patch.dict(os.environ, dict(clean, **environment), clear=True), \
+                    mock.patch("builtins.print") as printed:
+                ensure_maintenance_hook(settings if settings is not None else {}, str(self.root))
+            return " ".join(str(call.args[0]) for call in printed.call_args_list)
+        local = self.root / "local.env"
+        self.assertIn("echo 'EIDETIC_SIGNALS=on' >> {}".format(shlex.quote(str(local))), said())
+        self.assertEqual(said(EIDETIC_SIGNALS="on"), "")
+        self.assertEqual(said({"env": {"EIDETIC_SIGNALS": "off"}}), "")
+        local.write_text("EIDETIC_FEEDBACK_OVERFLOW=pointer\n")
+        self.assertIn("capture is OFF", said())
+        local.write_text("EIDETIC_FEEDBACK_OVERFLOW=pointer\nEIDETIC_SIGNALS=off\n")
+        self.assertEqual(said(), "")
+        local.write_text("")
+        (self.root / ".signals-off").touch()
+        self.assertEqual(said(), "")
+
     def test_registration_creates_settings_on_first_install(self):
         home = self.root / "fresh-home"
         (home / ".claude").mkdir(parents=True)
@@ -185,6 +206,7 @@ else:
         p = subprocess.run(["/bin/bash", str(REPO / "bin/update.sh")], env=env,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("Automatic capture is OFF"), 1)
         self.assertEqual((runtime / ".refresh-pending").read_text().strip(), "0")
         self.assertEqual(card.read_text(), original)
         self.assertTrue((runtime / "bin/vector_maintenance.py").exists())

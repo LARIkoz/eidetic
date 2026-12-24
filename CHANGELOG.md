@@ -2,7 +2,29 @@
 
 All notable changes to Eidetic are documented here.
 
-## vNEXT (unreleased — version assigned at the release gate)
+## v5.14.0 (2026-12-24)
+
+**Automatic capture is now OFF by default — this changes what an update does to your install.** Until now Eidetic
+read your conversations after every answer and filed decisions, rules and lessons by itself. That overloaded machines
+with many sessions. The new way (below) reads a conversation once an hour, one at a time; it is tested but not yet
+proven in daily use, so you switch it on yourself:
+
+```bash
+echo 'EIDETIC_SIGNALS=on' >> ~/.claude/memory-system/local.env
+```
+
+`install.sh` and `update.sh` print this while nothing is chosen, also when an older `update.sh` does the update.
+`EIDETIC_SIGNALS=off` keeps it off without the message. Notes, search, session context and `remember.py` are not
+affected. The same switch covers the M3 loop. `doctor.sh` shows the state.
+
+**Fixes.**
+
+- *`jq` is not needed (#19).* The SessionStart hook read the session id with `jq` and hid its absence.
+- *No affirmation from another session (#19).* Without a session id the opt-in producer (`EIDETIC_PRODUCER`) took the
+  newest passing test of any session as proof for the cards of this one. It now mints nothing and says so.
+- *The local-only switch holds.* `EIDETIC_SIGNAL_LOCAL_ONLY=1` is checked before the Claude route too; without
+  `EIDETIC_SIGNAL_SKIP_CLAUDE=1` that route was asked first.
+- *CI* runs Python 3.9 on an Ubuntu image that still has it.
 
 **One maintenance runner per machine.** Hooks used to index, embed, extract and export after every answer of every
 session, which overloads a machine with many sessions.
@@ -21,9 +43,12 @@ session, which overloads a machine with many sessions.
   one process: at most every `EIDETIC_VECTOR_INTERVAL` (3 h), only at normal memory pressure with
   `EIDETIC_VECTOR_MIN_FREE_PCT` (40) free, not during `EIDETIC_VECTOR_QUIET`. It pays its compute budget after the run,
   so the model is not kept in memory while waiting. `index.sh --incremental` and `update.sh` no longer load it.
-- *Conversations are read once an hour, one at a time.* The Stop hook marks a conversation in `signals-queue/`; the
+- *Conversations are read once an hour, one at a time* (opt-in, see above). The Stop hook marks a conversation in `signals-queue/`; the
   runner extracts signals and runs M3 one request after the other, stops at the first silence of the model and waits at
-  least 20 minutes. It remembers how far it has read, so a busy hour takes several extractions and loses no turn. `EIDETIC_SIGNAL_PROBE_URL` is asked first. M3 reads one agent file per conversation and round.
+  least 20 minutes. It remembers how far it has read, so a busy hour takes several extractions and loses no turn.
+  `EIDETIC_SIGNAL_PROBE_URL` is asked first. M3 reads one agent file per conversation; further ones wait for the next
+  conversation of the project. Signals that cannot be filed wait in `signals-spool/`, a conversation that fails five
+  times stays as `signals-queue/*.failed`.
 - *Linked notes* that cannot be opened keep their last version instead of blocking the index step.
 - `EIDETIC_SCHEDULER=hooks` keeps `install.sh` and `update.sh` from loading the LaunchAgent.
 

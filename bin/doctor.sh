@@ -309,6 +309,8 @@ else
 SIGNAL_DESC=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 "$SCRIPT_DIR/signal_model.py" --describe 2>/dev/null)
 [ -z "$SIGNAL_DESC" ] && SIGNAL_DESC="${EIDETIC_SIGNAL_CLAUDE_MODEL:-sonnet (default)}"
 note "Card extraction (session-end signals): $SIGNAL_DESC  (install choice .signal_model; runtime override EIDETIC_SIGNAL_CLAUDE_MODEL; codex fallback EIDETIC_SIGNAL_CODEX_MODEL)"
+CAPTURE=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" python3 "$SCRIPT_DIR/maintenance_runner.py" capture 2>/dev/null || echo unknown)
+note "Automatic capture: $CAPTURE  (EIDETIC_SIGNALS=on in $MEMORY_SYSTEM/local.env switches it on; off by default)"
 # codex-only override: the Stop hook skips the Claude route entirely when
 # EIDETIC_SIGNAL_SKIP_CLAUDE is set. It usually lives in settings.json env (applied
 # by Claude Code sessions, not this shell), so check there too — otherwise the doctor
@@ -373,7 +375,7 @@ if [ "$BASE_MODE" = 1 ]; then
 else
 hookchk() { if grep -q "$1" "$SETTINGS" 2>/dev/null; then ok "$2 hook installed"; else warn "$2 hook NOT installed" "re-run install.sh"; fi; }
 hookchk "smart-memory-inject" "session-start inject"
-hookchk "session-signals"     "memory-capture (signals)"
+hookchk "session-signals"     "memory-capture (signals; opt-in)"
 hookchk "semantic-maintenance" "maintenance request"
 MAINT_LINE=$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.sh" status 2>/dev/null || true)
 if [ -n "$(EIDETIC_MEMORY_SYSTEM="$MEMORY_SYSTEM" bash "$SCRIPT_DIR/maintenance.sh" warn 2>/dev/null || true)" ]; then

@@ -20,9 +20,11 @@ cleanup, ledger reset, model change, or destructive vector rebuild is required.
 | Fresh Apple-Silicon install uses Python 3.9 | Default MLX bootstrap attempted incompatible dependencies | Defaults to the portable optional-vector/FTS route; explicit MLX bootstrap requires Python 3.12+ or an existing working MLX environment |
 | M3 tests run after the default route changed | Old SDK stubs missed the local transport and could call a real service | Tests stub the actual local transport and assert pinned local mining with failover disabled |
 
-Install and update share `bin/maintenance_hooks.py`. Vector refresh uses
-`bin/vector_maintenance.py` from both the SessionStart and asynchronous Stop
-paths; the updater uses the same bounded boundary. Optional maintenance retains
+Since v5.14.0 hooks and the updater only ask for a run: `bin/maintenance_runner.py`
+does the work once per machine (see [bounded recall](bounded-recall.md)), and the
+rows above about hooks describe the state of 2026-10-07.
+
+Install and update share `bin/maintenance_hooks.py`. Optional maintenance retains
 retry work rather than claiming successful processing. Exit 75 means deferred
 work, including a partially completed vector catch-up.
 

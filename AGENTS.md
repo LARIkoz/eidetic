@@ -20,7 +20,8 @@ the card-extraction model — ending with a green `doctor.sh`.
      **[default]**, or `english` (bge-small-en, 384d, ~130 MB, ~5× faster, English-only).
    - **Query translation** (cross-lingual recall, opt-in) — `off` **[default]**, `auto`,
      `apple` (macOS 26+ on-device NMT), or `opusmt` (portable Opus-MT/CTranslate2).
-   - **Card-extraction model** (the LLM that writes session-end memories) — `sonnet`
+   - **Card-extraction model** (the LLM that writes memories from conversations; used only once
+     automatic capture is switched on, which it is not by default) — `sonnet`
      (quality) **[default]**, or `haiku` (cheaper).
 
 3. **Run the installer non-interactively** with the choices as env vars (omit any the

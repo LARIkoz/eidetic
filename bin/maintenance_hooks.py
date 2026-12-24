@@ -1,7 +1,35 @@
 """Idempotent registration of bounded maintenance, shared by install/update."""
 
 import os
+import re
 import shlex
+
+CAPTURE_NOTICE = """
+   Automatic capture is OFF. Eidetic no longer reads your conversations for decisions,
+   rules and lessons by itself; earlier versions did so after every answer. Why: that
+   overloaded machines with many sessions, and the new way (once an hour, one
+   conversation at a time) is not yet proven in daily use. Your notes, search and the
+   context at session start work as before. Switch it on with one line:
+     echo 'EIDETIC_SIGNALS=on' >> {}
+   To keep it off without this message, write EIDETIC_SIGNALS=off there instead."""
+
+
+def capture_notice(settings, memory_system=""):
+    """The text for an install that has not chosen yet, else "". Updaters of
+    earlier versions import this module from the new files, so it reaches them too."""
+    root = os.path.abspath(os.path.expanduser(memory_system or "~/.claude/memory-system"))
+    local = os.path.join(root, "local.env")
+    environment = settings.get("env")
+    if (os.environ.get("EIDETIC_SIGNALS") or os.path.exists(os.path.join(root, ".signals-off"))
+            or isinstance(environment, dict) and environment.get("EIDETIC_SIGNALS")):
+        return ""
+    try:
+        with open(local, encoding="utf-8", errors="replace") as f:
+            if re.search(r"^EIDETIC_SIGNALS=.", f.read(), re.M):
+                return ""
+    except OSError:
+        pass
+    return CAPTURE_NOTICE.format(shlex.quote(local))
 
 
 def _owned_command(command, memory_system):
@@ -71,3 +99,6 @@ def ensure_maintenance_hook(settings, memory_system=""):
             entry["hooks"] = kept
     if not registered:
         stop.append({"hooks": [replacement]})
+    notice = capture_notice(settings, memory_system)
+    if notice:
+        print(notice)

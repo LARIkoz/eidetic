@@ -10,8 +10,10 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Python 3.9 has no build for newer Ubuntu images.
+        os: [ubuntu-24.04, macos-latest]
         python-version: ["3.9", "3.12"]
 
     steps:
@@ -936,7 +938,7 @@ jobs:
               f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Added the prefix filter. " + filler}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1006,7 +1008,7 @@ jobs:
               f.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "SECRET_TOOL_RESULT_SHOULD_NOT_APPEAR"}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1055,7 +1057,7 @@ jobs:
               f.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": leak}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1128,7 +1130,7 @@ jobs:
               f.write(line)
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1192,7 +1194,7 @@ jobs:
               f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Added the empty fallback path. " + filler}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path
@@ -1261,7 +1263,7 @@ jobs:
               f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Implemented the fallback path. " + filler}]}}) + "\n")
           PY
           printf '{"transcript_path":"%s"}\n' "$tmp/transcript.jsonl" \
-            | PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
+            | EIDETIC_SIGNALS_NOW=1 PATH="$tmp/fakebin:$PATH" bash hooks/session-signals.sh
           python3 - << 'PY'
           import os
           from pathlib import Path

@@ -796,22 +796,6 @@ def _read_jsonl(path):
     return rows
 
 
-def newest_test_signal_session(index_db_path, memory_system=None):
-    """Fallback correlation key for the indexer when the ambient EIDETIC_SESSION_ID
-    is absent: the session_id of the most recent `test_pass` signal. Best-effort —
-    returns '' when there is none. Never raises."""
-    if memory_system:
-        events_dir = os.path.join(str(memory_system), "events")
-    else:
-        events_dir = _events_dir_for(index_db_path)
-    if not events_dir:
-        return ""
-    for row in reversed(_read_jsonl(os.path.join(events_dir, TEST_SIGNALS_FILE))):
-        if row.get("signal") == "test_pass" and row.get("session_id"):
-            return row.get("session_id")
-    return ""
-
-
 def produce_test_affirmations(index_db_path, *, session_id, memory_system=None):
     """FR-4: mint `verified_by_test` events on M3-filed pages that share a project
     with a passing test THIS session. A RANKING signal ("a test suite passed in this

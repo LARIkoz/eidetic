@@ -28,7 +28,12 @@ fi
 # guard prevents blocking on manual runs; fully fail-open.
 if [ ! -t 0 ]; then
     _EIDETIC_HOOK_INPUT="$(cat 2>/dev/null || true)"
-    export EIDETIC_SESSION_ID="$(printf '%s' "$_EIDETIC_HOOK_INPUT" | jq -r '.session_id // empty' 2>/dev/null || true)"
+    export EIDETIC_SESSION_ID="$(printf '%s' "$_EIDETIC_HOOK_INPUT" | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("session_id") or "")
+except Exception:
+    pass' 2>/dev/null || true)"
 fi
 
 # No shared lock here. This hook only reads the last committed index (SQLite WAL

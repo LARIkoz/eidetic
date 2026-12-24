@@ -306,6 +306,7 @@ class ModelRunTest(Base):
 class SignalsTest(Base):
     def setUp(self):
         super().setUp()
+        os.environ["EIDETIC_SIGNALS"] = "on"
         self.queue = self.root / "signals-queue"
         self.queue.mkdir()
         hooks = self.home / ".claude/hooks"
@@ -660,6 +661,25 @@ class SignalsTest(Base):
             self.assertNotIn("failed", (self.queue / "one.jsonl.mark").read_text())
             (self.root / switch).unlink()
 
+    def test_capture_is_off_until_it_is_switched_on(self):
+        self.answer("one", age=9000)
+        del os.environ["EIDETIC_SIGNALS"]
+        runner.run_signals(self.root)                       # a mark from before stays unread
+        self.assertEqual(self.read, [])
+        for setting, marked in (("", False), ("EIDETIC_SIGNALS=off\n", False), ("X=1\nEIDETIC_SIGNALS=on", True),
+                                ('EIDETIC_SIGNALS="on"\n', True)):
+            (self.root / "local.env").write_text(setting)
+            mark = self.queue / "two.jsonl.mark"
+            if mark.exists():
+                mark.unlink()
+            self.answer("two")
+            self.assertEqual(mark.exists(), marked, setting)
+            with mock.patch.dict(os.environ), mock.patch("builtins.print") as said:
+                runner.main(["capture"])
+            said.assert_called_once_with("on" if marked else "off")
+        self.answer("three", EIDETIC_SIGNALS="off")         # the environment wins
+        self.assertFalse((self.queue / "three.jsonl.mark").exists())
+
     def test_closed_server_starts_nothing_and_is_no_failure(self):
         self.answer("one", age=9000)
         with mock.patch.dict(os.environ, {"EIDETIC_SIGNAL_PROBE_URL": "http://127.0.0.1:9/"}):
@@ -943,6 +963,17 @@ class HookTest(Base):
         self.assertEqual(self.hook("smart-memory-inject.sh").returncode, 0)
         self.assertEqual(self.rules.read_text(), "project memory")
         self.assertEqual(len(list(self.rules.parent.iterdir())), 1)
+
+    def test_session_id_needs_no_jq(self):
+        self.run_maintenance()
+        seen = self.root / "seen"
+        (self.root / "bin/assemble_context.py").write_text(
+            "import os\nopen(%r, 'w').write(os.environ['EIDETIC_SESSION_ID'])" % str(seen))
+        jq = self.home / "tools/jq"
+        jq.write_text("#!/bin/sh\nexit 127\n")
+        jq.chmod(0o755)
+        self.hook("smart-memory-inject.sh")
+        self.assertEqual(seen.read_text(), "s")
 
     def test_edited_and_deleted_notes_reach_the_next_context(self):
         self.run_maintenance()

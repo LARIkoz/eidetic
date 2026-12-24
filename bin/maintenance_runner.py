@@ -13,7 +13,7 @@ Files in the memory-system root:
   .maintenance-heartbeat   mtime of the last scheduler start
   .maintenance-state.json  per step: last success, failures in a row, next try
   .maintenance.lock        held for a whole run
-  .signals-off             no signal extraction and no M3
+  .signals-off             no signal extraction and no M3, whatever is set
   .signals-state.json, .signals.lock   the same for the conversations, which
                            may take minutes and must not hold up the index
 
@@ -26,6 +26,8 @@ Settings (process environment, then `env` in settings.json, then local.env):
   EIDETIC_VECTOR_INTERVAL       least seconds between two model loads (10800)
   EIDETIC_VECTOR_MIN_FREE_PCT   free memory percent needed for the model (40)
   EIDETIC_VECTOR_QUIET          no model between these times, e.g. 03:00-06:45
+  EIDETIC_SIGNALS               "on" = read conversations for signals and M3;
+                                off by default
   EIDETIC_SIGNAL_DELAY          seconds a conversation waits; answers in
                                 between become one extraction (3600)
   EIDETIC_SIGNAL_PROBE_URL      asked before any extraction; no answer = wait
@@ -491,8 +493,12 @@ def read_offset(path):
         return None
 
 
+def capture_on():
+    return os.environ.get("EIDETIC_SIGNALS", "").strip().lower() in ("1", "on", "true", "yes")
+
+
 def switched_off(root):
-    return (root / ".signals-off").exists() or (root / ".maintenance-off").exists()
+    return not capture_on() or (root / ".signals-off").exists() or (root / ".maintenance-off").exists()
 
 
 def read_conversation(transcript, project, base, end):
@@ -812,7 +818,7 @@ def command_agent(root, install):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Eidetic maintenance")
-    parser.add_argument("command", choices=("run", "status", "warn", "on", "off",
+    parser.add_argument("command", choices=("run", "status", "warn", "on", "off", "capture",
                                             "install-agent", "remove-agent"))
     command = parser.parse_args(argv).command
     root = memory_root()
@@ -822,6 +828,10 @@ def main(argv=None):
         line, attention = status(root)
         if command == "status" or attention:
             print(line)
+        return 0
+    if command == "capture":
+        load_settings(root)
+        print("off" if switched_off(root) else "on")
         return 0
     if command == "off":
         root.mkdir(parents=True, exist_ok=True)

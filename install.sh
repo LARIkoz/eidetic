@@ -185,7 +185,7 @@ if [ -z "$SIGNAL_MODEL" ] && [ -f "$MEMORY_SYSTEM/.signal_model" ]; then
     previous=$(tr -d '[:space:]' < "$MEMORY_SYSTEM/.signal_model")
     case "$previous" in sonnet|haiku) SIGNAL_MODEL="$previous" ;; esac
 fi
-[ -z "$SIGNAL_MODEL" ] && SIGNAL_MODEL="$(_prompt_choice "Card-extraction model (writes session-end memories) — sonnet (quality) | haiku (cheaper)" sonnet sonnet haiku)"
+[ -z "$SIGNAL_MODEL" ] && SIGNAL_MODEL="$(_prompt_choice "Card-extraction model (used only once automatic capture is switched on) — sonnet (quality) | haiku (cheaper)" sonnet sonnet haiku)"
 case "$SIGNAL_MODEL" in sonnet|haiku) ;; *) SIGNAL_MODEL=sonnet ;; esac
 printf '%s\n' "$SIGNAL_MODEL" > "$MEMORY_SYSTEM/.signal_model"
 echo "   • Card-extraction model: $SIGNAL_MODEL"
@@ -385,7 +385,8 @@ echo ""
 COMMAND_MEMORY_SYSTEM=$(printf '%q' "$MEMORY_SYSTEM")
 echo "What happens now:"
 echo "  - Every session start: rules auto-injected + update check (background)"
-echo "  - Every session end: signals extracted and compounded"
+echo "  - Automatic capture of decisions and lessons from conversations is OFF. Switch it on with:"
+echo "      echo 'EIDETIC_SIGNALS=on' >> $COMMAND_MEMORY_SYSTEM/local.env"
 echo "  - Search: $COMMAND_MEMORY_SYSTEM/bin/search.sh \"your query\""
 echo "  - Recall skill: /memory-recall in Claude Code"
 echo "  - Health: $COMMAND_MEMORY_SYSTEM/bin/health.sh"
