@@ -29,8 +29,11 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|gsk_[A-Za-z0-9]{20,}"
         r"|glpat-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|pa-[A-Za-z0-9_-]{30,})")),
     ("SECRET", re.compile(
-        r"(?i)(?P<keep>\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|passphrase|password|passwd|pwd|token"
-        r"|\u043f\u0430\u0440\u043e\u043b\u044c|\u0442\u043e\u043a\u0435\u043d)\\?[\"']?\s*[:=]\s*)"
+        # The name may have parts before and behind the word: DB_PASSWORD, clientSecret, AWS_SECRET_ACCESS_KEY.
+        r"(?i)(?P<keep>(?:(?:api|access|private|signing|encryption)[_-]?key|secret|passphrase|password|passwd|pwd|token"
+        r"|credential|(?<![a-z])pass|\u043f\u0430\u0440\u043e\u043b\u044c|\u0442\u043e\u043a\u0435\u043d)s?"
+        r"(?:[_-]?(?:access[_-]?)?key|[_-]?value)?(?:\\?[\"']?\]?\s*[:=]{1,2}>?\s*|(?<=--password)\s+|(?<=--token)\s+"
+        r"|(?<=--api-key)\s+|(?<=--secret)\s+))"
         # In quotes: all of it, spaces, short words and escaped quotes too. First a value between \" and \"
         # (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line.
         r"(?:\\([\"']).*?(?<!\\)\\\2|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*|[^\s,;'\"]{6,})")),

@@ -29,6 +29,19 @@ class RedactTest(unittest.TestCase):
         self.assertNotIn("supersecretvalue123", out)
         self.assertNotIn("hunter2hunter2", out)
 
+    def test_a_secret_is_known_by_part_of_its_name(self):
+        for text in ('DB_PASSWORD="my dog is brown"', "export PGPASSWORD=browndog", "MYSQL_PASS='my dog'",
+                     "clientSecret: 'my dog'", "AWS_SECRET_ACCESS_KEY=dog/brown+1", "SECRET_KEY = 'my dog'",
+                     '"dbPassword": "my dog"', "os.environ['DB_PASSWORD'] = 'my dog'", "private_key: dogdogdog",
+                     "'password' => 'my dog'", "tool --password 'my dog' x", "tool --api-key browndog x",
+                     "session_token=dogdogdog", 'user_passwords: "my dog"'):
+            out = egress_redact.redact(text)
+            self.assertIn("[REDACTED-SECRET]", out)
+            self.assertNotIn("dog", out)
+        for text in ("the secret of a good test", "tokens are counted, pass: 19, bypass the cache", "a token is 4 letters",
+                     "the tool asks for --password"):
+            self.assertEqual(egress_redact.redact(text), text)
+
     def test_a_quoted_password_goes_as_a_whole(self):
         for text in ('password = "my dog is brown"', "password: 'my dog is brown'", 'pwd="a dog"',
                      '{"passphrase": "my dog is brown"}', '{\\"password\\": \\"my dog is brown\\"}',
