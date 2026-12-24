@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bin"))
@@ -47,6 +48,23 @@ class RedactTest(unittest.TestCase):
         for text in ("the secret of a good test", "tokens are counted, pass: 19, bypass the cache", "a token is 4 letters",
                      "the tool asks for --password"):
             self.assertEqual(egress_redact.redact(text), text)
+
+    def test_the_notations_of_a_chat(self):
+        for text in ("**Password:** Zebra7!q", "**Password**: `Zebra7!q`", "`DB_PASSWORD`: Zebra7!q", "API key: Zebra7!q",
+                     "credentials:\n  password: Zebra7!q", 'DB_PASSWORD=\nAPI_KEY="Zebra7!q"', "password:\n  Zebra7!q",
+                     "CREATE USER x IDENTIFIED BY 'Zebra7!q'", "curl -u bob:Zebra7!q https://x", "redis://:Zebra7!q@h",
+                     '"Authorization": "Basic Zebra7!q"', "Cookie: session=Zebra7!q", "process.env.JWT_SECRET || 'Zebra7!q'",
+                     "- name: DB_PASSWORD\n  value: Zebra7!q", 'password: str | None = "Zebra7!q"',
+                     'password = f"Zebra7!q"', "Server=h;Password=Zebra7!q;Db=x", "| password | Zebra7!q |"):
+            self.assertNotIn("Zebra", egress_redact.redact(text), text)
+        text = "def login(user, password: str) -> None:\n    pass\n\nmax_tokens: 4096\nThe password is asked twice.\n"
+        self.assertEqual(egress_redact.redact(text).count("\n"), text.count("\n"))
+        self.assertIn("The password is asked twice.", egress_redact.redact(text))
+        self.assertIn("max_tokens: 4096", egress_redact.redact(text))
+        begin = time.time()
+        for piece in ("password=\u201c x ", "--a", "password: ", 'token=\\"', "a.b@", "<a", "api key "):
+            egress_redact.redact(piece * (60000 // len(piece)))
+        self.assertLess(time.time() - begin, 20)
 
     def test_a_quoted_password_goes_as_a_whole(self):
         for text in ('password = "my dog is brown"', "password: 'my dog is brown'", 'pwd="a dog"',
