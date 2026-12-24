@@ -26,14 +26,16 @@ _IS = (
     r"(?:(?:\\{0,3}[\"'`]|\*\*|__)?\]?\s*(?::\s*[\w.\[\]| ?]{1,40}=(?!=)|[:=]{1,3}>?)(?:(?:\*\*|__)(?=\s))?"
     # a value on the next line, unless that line is a name of its own (credentials: / password: x)
     r"(?:[ \t]{0,40}|\s{0,80}(?![ \t]{0,40}[\w\"'-]{1,60}[ \t]{0,9}[:=]))"
-    # os.environ.get("..."), f"..."
-    r"(?:[\w.&\[\]]{0,30}[\[(]\s*(?=[\"'])|[a-z]{1,2}(?=[\"']))?"
+    # os.environ.get("..."), f"...", @"...", $@"...", u8"...", #"..."#
+    r"(?:[\w.&\[\]]{0,30}[\[(]\s*(?=[\"'])|[a-z0-9@$#]{1,4}(?=[\"']))?"
     r"|\s+is\s+(?=[\"'`\u201c\u00ab*])|(?:\(\s*|[ \t]+|\\?[\"']\s*,\s*)(?=[\"'`\u201c\u00ab]))")
 # In quotes: all of it, spaces, short words and escaped quotes too. First a value between \" and \"
 # (JSON inside JSON), then a plain one; a quote that never closes takes the rest of the line. Backticks, bold and
-# typographic quotes as people write them in a chat; a YAML block with the indented lines below it.
+# typographic quotes as people write them in a chat; a YAML block with the indented lines below it. Triple quotes may
+# span lines; a doubled quote inside is one quote in SQL and in the verbatim strings of C#.
 _QUOTED = (r"(?:[|>][+-]?\d?[ \t]*(?:\n[ \t]+[^\n]*)+|`[^`\n]*`|\*\*[^*\n]+\*\*"
-           r"|[\u201c\u00ab][^\u201d\u00bb\n]{0,200}[\u201d\u00bb]|\\(?P<q>[\"']).*?(?<!\\)\\(?P=q)|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|\\?[\"'].*")
+           r"|\"{3}[\s\S]*?(?:\"{3}|\Z)|'{3}[\s\S]*?(?:'{3}|\Z)"
+           r"|[\u201c\u00ab][^\u201d\u00bb\n]{0,200}[\u201d\u00bb]|\\(?P<q>[\"']).*?(?<!\\)\\(?P=q)|\"(?:\\.|\"\"|[^\"\\\n])*\"|'(?:\\.|''|[^'\\\n])*'|\\?[\"'].*")
 
 # Order matters: whole blocks and credential-bearing URLs first, so a later, looser
 # pattern cannot split them.

@@ -594,7 +594,7 @@ def _verdict(query, results, degraded=""):
     if _best_confidence(results) != "low":
         if any(_by_words(r) for r in results):
             return "words", "", results
-        how = ("a second check confirms it" if any((r.get("ce_score") or -99) >= CHECK_CONFIRMS for r in results)
+        how = ("a second check confirms it" if any(r.get("ce_score") is not None and r["ce_score"] >= CHECK_CONFIRMS for r in results)
                else "some words of the question occur too")
         return "meaning", ("Found by meaning, " + how + ". A note about the same subject can look like an answer: "
                            "read it before you rely on it."), results

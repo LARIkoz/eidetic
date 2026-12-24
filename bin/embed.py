@@ -690,16 +690,16 @@ def main(argv=None):
     # --search is a read-only path; never block it behind a running reindex.
     if len(argv) > 4 and argv[3] == "--search":
         from search_impl import _other_machine
-        blob, command = None, _other_machine()
+        given, command = {}, _other_machine()
         if command:
             import embed
             import maintenance_runner
             import vector_remote
-            blob, reason = vector_remote.question(command, argv[4], embed, maintenance_runner.memory_root())
+            given["blob"], reason = vector_remote.question(command, argv[4], embed, maintenance_runner.memory_root())
             if reason:
                 print("No vector for the question: " + reason, file=sys.stderr)
                 return 75
-        results = search(vector_db, argv[4], blob=blob)
+        results = search(vector_db, argv[4], **given)
         for sim, cid, path, name, *_ in results:
             print(f"  {sim:.3f}  {name or path}")
         return 0

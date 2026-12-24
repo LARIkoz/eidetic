@@ -81,6 +81,13 @@ class RedactTest(unittest.TestCase):
         self.assertEqual(egress_redact.redact('the password is asked for in "a window"'),
                          'the password is asked for in "a window"')
 
+    def test_strings_with_a_prefix_or_three_quotes_go_as_a_whole(self):
+        for value in ('@"%s"', '$"%s"', '$@"%s"', 'u8"%s"', '#"%s"#', "$'%s'", 'r"%s"', '"""%s"""', "'''%s'''",
+                      '@"say ""hi"" %s"', "'it''s %s'", '"""line\n%s\n"""'):
+            text = "var password = " + value % "invented words" + ";"
+            self.assertNotIn("invented", redact(text), text)
+        self.assertIn('next = "keep"', redact('password = ""\nnext = "keep"'))
+
     def test_personal_data(self):
         self.check("mail someone.name@gmail.com now", "someone.name", "EMAIL")
         self.check("call +7 912 345-67-89", "345-67-89", "PHONE")

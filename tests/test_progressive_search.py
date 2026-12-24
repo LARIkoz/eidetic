@@ -266,7 +266,7 @@ class VectorConfidenceTests(unittest.TestCase):
         self.assertEqual(ask([close("a"), dict(words)], ([], "")), 0)
         self.assertEqual(ask([dict(words, match_quality=0.1)], ([], "")), 0)     # nothing close in meaning
         results = [close(str(i)) for i in range(7)]
-        self.assertEqual(ask(results, ([-3, 0.5, -3, -3, -3], "")), 1)
+        self.assertEqual(ask(results, ([-3, 0.0, -3, -3, -3], "")), 1)
         self.assertEqual([r["confidence"] for r in results], ["low", "medium"] + ["low"] * 5)
         found, text, shown = self.module._verdict("q", results)
         self.assertEqual((found, len(shown)), ("meaning", 7))
