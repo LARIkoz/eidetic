@@ -180,9 +180,9 @@ M2_RELATED_MIN_DEFAULT = 0.78
 # existed. The M2-activation dry-run over the real store MEASURED that distribution
 # for the first time: rel min=-3.34, median=-0.20, max=+1.38. A 0.0 floor therefore
 # admits the entire top ~third of neighbors INCLUDING junk — e.g. the semantically-
-# unrelated pair `github-anchor-slugify`↔`key-hunt` scores rel=-2.9 (correctly deep
+# unrelated pair `links in headings`↔`keys` scores rel=-2.9 (correctly deep
 # negative) but many noise pairs sit in [0.0, 0.75) and would pass. TRUE relations
-# score ≥0.75 (measured: two obd-seo builder projects at rel=1.05). Because median is
+# score ≥0.75 (measured: two builders of the same kind at rel=1.05). Because median is
 # NEGATIVE, ≥0.75 is well into the right tail — precision-first, as an M2 edit mutates
 # page bytes and there is no confirmer behind it (this floor IS the edit-precision
 # gate). Raising 0.0 → 0.75 is the core M2CAL over-fire fix (the dry-run projected
